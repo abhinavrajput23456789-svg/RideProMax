@@ -19,7 +19,7 @@ class RideAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        val rootNode = event.rootInActiveWindow ?: return
+        val rootNode = rootInActiveWindow ?: return
         
         // 1. Screen se saare text nodes nikalna
         val allText = mutableListOf<String>()
