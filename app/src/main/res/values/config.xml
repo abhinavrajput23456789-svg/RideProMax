@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Your API base URL INCLUDING /api/v1, HTTPS only. Example: https://api.yourdomain.com/api/v1
-         Leave empty and the app shows "server not set up" instead of pretending to work. -->
-    <string name="api_base_url" translatable="false"></string>
-</resources>

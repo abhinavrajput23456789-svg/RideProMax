@@ -1,6 +1,0 @@
-<resources>
-    <string name="app_name">RidePro</string>
-    <string name="tagline">Ride Smarter. Earn More.</string>
-    <string name="accessibility_description">RidePro reads the visible text of the Rapido and Uber driver apps only, so it can compare a ride offer with your rules and alert you. It never taps, clicks or accepts anything. You accept rides yourself.</string>
-    <string name="notif_listener_label">RidePro ride alerts</string>
-</resources>
