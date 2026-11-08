@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -45,6 +48,15 @@ jobs:
           name: RideProMax-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publish APK to Releases (direct .apk download, no zip)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk RideProMax-debug.apk
+          gh release create "build-${{ github.run_number }}" RideProMax-debug.apk \
+            --title "RideProMax build ${{ github.run_number }}" --notes "Debug APK" --target "${{ github.sha }}"
 
       - name: Upload test reports
         if: always()
