@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RidePro Admin</title>
+<style>
+:root{--bg:#0a0f24;--card:#121a38;--card2:#18224a;--line:#26315f;--text:#eef1ff;--dim:#97a1c9;--yellow:#ffc928;--green:#2fd27a;--red:#ff5d6c;--blue:#5b8cff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+a{color:var(--blue);text-decoration:none}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+.top h1{font-size:18px;margin:0;flex:1}
+button,.btn{background:var(--yellow);color:#1a1400;border:0;border-radius:10px;padding:10px 16px;font-weight:700;font-size:14px;cursor:pointer}
+button.sec{background:var(--card2);color:var(--text);border:1px solid var(--line)}button.red{background:var(--red);color:#fff}button.green{background:var(--green);color:#04210f}
+button.sm{padding:6px 10px;font-size:13px}
+.burger{background:none;border:0;padding:4px;color:var(--text)}
+.drawer{position:fixed;inset:0 auto 0 0;width:260px;background:var(--card);border-right:1px solid var(--line);transform:translateX(-100%);transition:transform .25s;z-index:10;padding:16px 10px;overflow:auto}
+.drawer.open{transform:none}.scrim{position:fixed;inset:0;background:#0008;z-index:9;display:none}.scrim.open{display:block}
+.drawer h2{font-size:12px;letter-spacing:.08em;color:var(--dim);margin:16px 10px 6px;text-transform:uppercase}
+.drawer a{display:block;padding:10px 12px;border-radius:10px;color:var(--text)}.drawer a.on,.drawer a:hover{background:var(--card2);color:var(--yellow)}
+main{max-width:1000px;margin:0 auto;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:12px}
+.stat .n{font-size:26px;font-weight:800}.stat .l{color:var(--dim);font-size:13px}
+label{display:block;margin:12px 0 4px;color:var(--dim);font-size:13px}
+input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px;font:inherit}
+textarea{min-height:90px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:top}th{color:var(--dim);font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.pill{display:inline-block;padding:2px 10px;border-radius:99px;background:var(--card2);font-size:12px}
+.ok{color:var(--green)}.bad{color:var(--red)}.dim{color:var(--dim)}
+.center{max-width:380px;margin:12vh auto;padding:0 16px}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--card2);border:1px solid var(--line);padding:10px 18px;border-radius:12px;z-index:30}
+.scroll{overflow-x:auto}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, updatePassword, browserLocalPersistence, setPersistence }
+  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, getDocs, writeBatch, serverTimestamp, query, where }
+  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const app = initializeApp({ apiKey: "AIzaSyAFeCBc7ybEdNugIeokHbqiBnoYQnHHkak", authDomain: "ridepro-af8a6.firebaseapp.com", projectId: "ridepro-af8a6" });
+const auth = getAuth(app), db = getFirestore(app);
+const DOMAIN = "@ridepro-admin.app";
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const money = n => "₹" + (Math.round((+n || 0) * 100) / 100);
+const fmt = ms => ms ? new Date(ms).toLocaleString("en-IN") : "";
+const tsms = t => t && t.toMillis ? t.toMillis() : (t || 0);
+const DAY = 86400000;
+let CFG = {};
+
+function toast(m) { const t = document.createElement("div"); t.className = "toast"; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2500); }
+async function all(c, ...q) { const s = await getDocs(q.length ? query(collection(db, c), ...q) : collection(db, c)); return s.docs.map(d => ({ id: d.id, ...d.data() })); }
+
+// ---------------------------------------------------------------- login / first-run setup
+async function boot() {
+  await setPersistence(auth, browserLocalPersistence);   // stays logged in until you log out
+  onAuthStateChanged(auth, async u => {
+    if (!u) return showLogin();
+    const a = await getDoc(doc(db, "admins", u.uid)).catch(() => null);
+    if (!a || !a.exists()) { await signOut(auth); return showLogin("This account is not an admin."); }
+    const c = await getDoc(doc(db, "config", "app")); CFG = c.exists() ? c.data() : {};
+    shell();
+  });
+}
+
+async function showLogin(err) {
+  const setup = await getDoc(doc(db, "meta", "admin_setup")).catch(() => null);
+  const first = !(setup && setup.exists());
+  $("#app").innerHTML = `<div class="center"><h1>RidePro Admin</h1><div class="card">
+    <h2 style="margin-top:0">${first ? "Create admin account" : "Login"}</h2>
+    ${first ? '<p class="dim">First time setup. Choose the username and password you will use from now on.</p>' : ""}
+    <label>Username</label><input id="u" autocomplete="username" autocapitalize="none">
+    <label>Password ${first ? "(min 8 characters)" : ""}</label><input id="p" type="password" autocomplete="${first ? "new-password" : "current-password"}">
+    <p id="err" class="bad">${esc(err || "")}</p><button id="go" style="width:100%">${first ? "Create admin" : "Login"}</button></div></div>`;
+  $("#go").onclick = async () => {
+    const un = $("#u").value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, ""), pw = $("#p").value;
+    if (un.length < 3) return $("#err").textContent = "Username: at least 3 letters or digits.";
+    if (pw.length < 8) return $("#err").textContent = "Password: at least 8 characters.";
+    $("#err").textContent = "Please wait...";
+    try {
+      if (first) {
+        const cr = await createUserWithEmailAndPassword(auth, un + DOMAIN, pw);
+        const b = writeBatch(db);
+        b.set(doc(db, "meta", "admin_setup"), { uid: cr.user.uid, created_ms: Date.now() });
+        b.set(doc(db, "admins", cr.user.uid), { username: un, created_ms: Date.now() });
+        await b.commit();
+        await setDoc(doc(db, "config", "app"), { app_name: "RidePro", referral_reward_amount: 0, referral_rides_required: 10, referral_link_base: "", engine_requires_plan: true, ride_stale_seconds: 20, payment_info: "", legal_terms: "", legal_privacy: "", legal_refund: "" });
+      } else await signInWithEmailAndPassword(auth, un + DOMAIN, pw);
+    } catch (e) { $("#err").textContent = first ? "Could not create the admin: " + (e.code || e.message) : "Wrong username or password."; }
+  };
+}
+
+// ---------------------------------------------------------------- shell + routing
+const MENU = [["Overview", [["dashboard", "Dashboard"], ["requests", "Plan requests"], ["users", "Users"], ["referrals", "Referrals"], ["tickets", "Support tickets"]]],
+  ["Settings", [["settings", "Settings"], ["refsettings", "Referral settings"], ["ridesettings", "Ride settings"], ["plans", "Plans"], ["legal", "Legal pages"], ["notify", "Notifications"]]],
+  ["Admin", [["account", "Change password"]]]];
+
+function shell() {
+  $("#app").innerHTML = `<div class="top"><button class="burger" id="bg" aria-label="Menu"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h1 id="ttl">Dashboard</h1><button class="sec sm" id="lo">Logout</button></div>
+  <div class="scrim" id="sc"></div><nav class="drawer" id="dr">${MENU.map(g => `<h2>${g[0]}</h2>` + g[1].map(i => `<a href="#${i[0]}" data-r="${i[0]}">${i[1]}</a>`).join("")).join("")}</nav><main id="main"></main>`;
+  const tog = o => { $("#dr").classList.toggle("open", o); $("#sc").classList.toggle("open", o); };
+  $("#bg").onclick = () => tog(true); $("#sc").onclick = () => tog(false);
+  $("#lo").onclick = () => signOut(auth);
+  window.onhashchange = () => { tog(false); route(); };
+  route();
+}
+
+const PAGES = {};
+async function route() {
+  const r = (location.hash || "#dashboard").slice(1);
+  document.querySelectorAll(".drawer a").forEach(a => a.classList.toggle("on", a.dataset.r === r));
+  const name = MENU.flatMap(g => g[1]).find(i => i[0] === r);
+  $("#ttl").textContent = name ? name[1] : "Dashboard";
+  $("#main").innerHTML = '<p class="dim">Loading...</p>';
+  try { await (PAGES[r] || PAGES.dashboard)($("#main")); } catch (e) { $("#main").innerHTML = `<div class="card bad">Error: ${esc(e.code || e.message)}</div>`; }
+}
+
+// ---------------------------------------------------------------- dashboard
+PAGES.dashboard = async m => {
+  const [users, reqs, refs, tix, dels] = await Promise.all([all("users"), all("plan_requests"), all("referrals"), all("tickets"), all("deletion_requests")]);
+  const now = Date.now(), t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  const active = users.filter(u => now - tsms(u.last_seen_at) < 7 * DAY).length;
+  const buyers = users.filter(u => u.plan && u.plan.active && u.plan.ends_at > now).length;
+  const approved = reqs.filter(r => r.status === "approved");
+  const planTotal = approved.reduce((s, r) => s + (+r.price || 0), 0);
+  const planToday = approved.filter(r => r.approved_ms >= t0.getTime()).reduce((s, r) => s + (+r.price || 0), 0);
+  const refPaid = refs.filter(r => r.status === "paid").reduce((s, r) => s + (+r.reward_amount || 0), 0);
+  const refToday = refs.filter(r => r.status === "paid" && r.paid_ms >= t0.getTime()).reduce((s, r) => s + (+r.reward_amount || 0), 0);
+  const S = (n, l) => `<div class="card stat"><div class="n">${n}</div><div class="l">${l}</div></div>`;
+  m.innerHTML = `<h3>Users</h3><div class="grid">${S(users.length, "Total users")}${S(users.filter(u => u.referred_by).length, "Referral users")}${S(active, "Active (7 days)")}${S(users.length - active, "Inactive")}${S(buyers, "Plan buyers (active now)")}</div>
+  <h3>Earnings</h3><div class="grid">${S(money(planTotal), "Total earning (plans)")}${S(money(planToday), "Today earning")}${S(money(planTotal), "Plan purchase earning")}${S(money(refPaid), "Referral rewards paid")}${S(money(refToday), "Referral paid today")}${S(money(planTotal - refPaid), "Total money (earning - rewards)")}</div>
+  <h3>To do</h3><div class="grid">
+  <a class="card stat" href="#requests"><div class="n">${reqs.filter(r => r.status === "pending").length}</div><div class="l">Plan requests waiting</div></a>
+  <a class="card stat" href="#referrals"><div class="n">${refs.filter(r => r.status === "qualified").length}</div><div class="l">Referral rewards to pay</div></a>
+  <a class="card stat" href="#tickets"><div class="n">${tix.filter(t => t.status === "open").length}</div><div class="l">Open tickets</div></a>
+  <a class="card stat" href="#users"><div class="n">${dels.length}</div><div class="l">Deletion requests</div></a></div>`;
+};
+
+// ---------------------------------------------------------------- plan requests
+PAGES.requests = async m => {
+  const reqs = (await all("plan_requests")).sort((a, b) => tsms(b.created_at) - tsms(a.created_at));
+  const users = Object.fromEntries((await all("users")).map(u => [u.id, u]));
+  m.innerHTML = `<div class="card scroll"><table><tr><th>User</th><th>Plan</th><th>Price</th><th>Payment ref</th><th>Status</th><th></th></tr>${reqs.map(r => {
+    const u = users[r.uid] || {};
+    return `<tr><td>${esc(u.full_name)}<br><span class="dim">${esc(u.mobile)}</span></td><td>${esc(r.plan_name)}</td><td>${money(r.price)}</td><td>${esc(r.note)}<br><span class="dim">${fmt(tsms(r.created_at))}</span></td><td><span class="pill">${esc(r.status)}</span></td>
+    <td>${r.status === "pending" ? `<button class="green sm" data-ok="${r.id}">Approve</button> <button class="red sm" data-no="${r.id}">Reject</button>` : ""}</td></tr>`;
+  }).join("") || '<tr><td class="dim">No requests.</td></tr>'}</table></div>`;
+  m.querySelectorAll("[data-ok]").forEach(b => b.onclick = async () => {
+    const r = reqs.find(x => x.id === b.dataset.ok), pl = await getDoc(doc(db, "plans", r.plan_id));
+    const days = pl.exists() ? (+pl.data().duration_days || 30) : 30;
+    const u = users[r.uid] || {}, cur = u.plan && u.plan.active && u.plan.ends_at > Date.now() ? u.plan.ends_at : Date.now();
+    const bt = writeBatch(db);
+    bt.update(doc(db, "plan_requests", r.id), { status: "approved", approved_ms: Date.now() });
+    bt.update(doc(db, "users", r.uid), { plan: { active: true, name: r.plan_name, plan_id: r.plan_id, ends_at: cur + days * DAY } });
+    await bt.commit(); toast("Plan activated"); route();
+  });
+  m.querySelectorAll("[data-no]").forEach(b => b.onclick = async () => { await updateDoc(doc(db, "plan_requests", b.dataset.no), { status: "rejected" }); toast("Rejected"); route(); });
+};
+
+// ---------------------------------------------------------------- users
+PAGES.users = async m => {
+  const users = (await all("users")).sort((a, b) => tsms(b.created_at) - tsms(a.created_at));
+  const plans = await all("plans"), dels = await all("deletion_requests");
+  m.innerHTML = `<input id="q" placeholder="Search name, mobile or email" style="margin-bottom:12px">
+  ${dels.length ? `<div class="card"><b>Deletion requests</b><br>${dels.map(d => { const u = users.find(x => x.id === d.id); return `${esc(u ? u.full_name + " " + u.mobile : d.id)} <button class="sm red" data-del="${d.id}">Mark done</button>`; }).join("<br>")}</div>` : ""}
+  <div class="card scroll"><table id="t"><tr><th>User</th><th>Plan</th><th>Last seen</th><th></th></tr></table></div>`;
+  const draw = () => {
+    const q = $("#q").value.toLowerCase();
+    $("#t").innerHTML = "<tr><th>User</th><th>Plan</th><th>Last seen</th><th></th></tr>" + users.filter(u => (u.full_name + u.mobile + u.email).toLowerCase().includes(q)).slice(0, 200).map(u => {
+      const on = u.plan && u.plan.active && u.plan.ends_at > Date.now();
+      return `<tr><td>${esc(u.full_name)} ${u.blocked ? '<span class="pill bad">blocked</span>' : ""}<br><span class="dim">${esc(u.mobile)} - ${esc(u.email)}</span><br><span class="dim">Code ${esc(u.referral_code)}${u.referred_by ? " - referred by " + esc(u.referred_by) : ""}</span></td>
+      <td>${on ? esc(u.plan.name) + '<br><span class="dim">until ' + new Date(u.plan.ends_at).toLocaleDateString("en-IN") + "</span>" : '<span class="dim">none</span>'}</td><td>${fmt(tsms(u.last_seen_at))}</td>
+      <td><button class="sm sec" data-g="${u.id}">Give plan</button> ${on ? `<button class="sm sec" data-r="${u.id}">Remove plan</button>` : ""} <button class="sm ${u.blocked ? "green" : "red"}" data-b="${u.id}">${u.blocked ? "Unblock" : "Block"}</button></td></tr>`;
+    }).join("");
+    $("#t").querySelectorAll("[data-g]").forEach(b => b.onclick = async () => {
+      const u = users.find(x => x.id === b.dataset.g);
+      const txt = plans.map((p, i) => `${i + 1}. ${p.name}`).join("\n");
+      const n = parseInt(prompt("Give which plan to " + u.full_name + "?\n" + txt, "1")) - 1;
+      if (!(n >= 0 && n < plans.length)) return;
+      const p = plans[n], price = parseFloat(prompt("Amount received (0 if free)", p.price)) || 0;
+      const cur = u.plan && u.plan.active && u.plan.ends_at > Date.now() ? u.plan.ends_at : Date.now();
+      const bt = writeBatch(db);
+      bt.update(doc(db, "users", u.id), { plan: { active: true, name: p.name, plan_id: p.id, ends_at: cur + (+p.duration_days || 30) * DAY } });
+      bt.set(doc(collection(db, "plan_requests")), { uid: u.id, plan_id: p.id, plan_name: p.name, price, note: "Given by admin", status: "approved", created_at: serverTimestamp(), approved_ms: Date.now() });
+      await bt.commit(); toast("Plan given"); route();
+    });
+    $("#t").querySelectorAll("[data-r]").forEach(b => b.onclick = async () => { if (confirm("Remove plan?")) { await updateDoc(doc(db, "users", b.dataset.r), { plan: { active: false } }); route(); } });
+    $("#t").querySelectorAll("[data-b]").forEach(b => b.onclick = async () => { const u = users.find(x => x.id === b.dataset.b); await updateDoc(doc(db, "users", u.id), { blocked: !u.blocked }); route(); });
+  };
+  $("#q").oninput = draw; draw();
+  m.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { await deleteDoc(doc(db, "deletion_requests", b.dataset.del)); route(); });
+};
+
+// ---------------------------------------------------------------- referrals
+PAGES.referrals = async m => {
+  const refs = (await all("referrals")).sort((a, b) => tsms(b.created_at) - tsms(a.created_at));
+  const users = Object.fromEntries((await all("users")).map(u => [u.id, u]));
+  m.innerHTML = `<div class="card scroll"><table><tr><th>Friend</th><th>Referred by</th><th>Matched rides</th><th>Status</th><th>Reward</th><th></th></tr>${refs.map(r => {
+    const rf = users[r.referrer_uid] || {};
+    return `<tr><td>${esc(r.referred_name)}</td><td>${esc(rf.full_name)}<br><span class="dim">${esc(rf.mobile)}</span></td><td>${r.matched_count || 0}</td><td><span class="pill">${esc(r.status)}</span></td><td>${r.reward_amount ? money(r.reward_amount) : ""}</td>
+    <td>${r.status === "qualified" ? `<button class="green sm" data-p="${r.id}">Mark paid</button>` : ""}</td></tr>`;
+  }).join("") || '<tr><td class="dim">No referrals yet.</td></tr>'}</table></div>`;
+  m.querySelectorAll("[data-p]").forEach(b => b.onclick = async () => { await updateDoc(doc(db, "referrals", b.dataset.p), { status: "paid", paid_ms: Date.now() }); toast("Marked paid"); route(); });
+};
+
+// ---------------------------------------------------------------- tickets
+PAGES.tickets = async m => {
+  const t = (await all("tickets")).sort((a, b) => (b.created_ms || 0) - (a.created_ms || 0));
+  const users = Object.fromEntries((await all("users")).map(u => [u.id, u]));
+  m.innerHTML = t.map(x => `<div class="card"><b>${esc(x.subject)}</b> <span class="pill">${esc(x.status)}</span><br><span class="dim">${esc((users[x.uid] || {}).full_name)} ${esc((users[x.uid] || {}).mobile)} - ${fmt(x.created_ms)}</span>
+    <p>${esc(x.message)}</p>${x.reply ? `<p class="ok">Reply: ${esc(x.reply)}</p>` : ""}<textarea id="r${x.id}" placeholder="Write a reply"></textarea><div class="row" style="margin-top:8px"><button class="sm" data-s="${x.id}">Send reply</button><button class="sm sec" data-c="${x.id}">Close</button></div></div>`).join("") || '<div class="card dim">No tickets.</div>';
+  m.querySelectorAll("[data-s]").forEach(b => b.onclick = async () => { const v = $("#r" + b.dataset.s).value.trim(); if (!v) return; await updateDoc(doc(db, "tickets", b.dataset.s), { reply: v, status: "answered" }); toast("Sent"); route(); });
+  m.querySelectorAll("[data-c]").forEach(b => b.onclick = async () => { await updateDoc(doc(db, "tickets", b.dataset.c), { status: "closed" }); route(); });
+};
+
+// ---------------------------------------------------------------- plans
+PAGES.plans = async m => {
+  const plans = (await all("plans")).sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  const form = p => `<div class="card"><h3 style="margin-top:0">${p ? "Edit plan" : "Add plan"}</h3>
+  <label>Name</label><input id="pn" value="${esc(p?.name)}"><label>Price (INR)</label><input id="pp" type="number" value="${p?.price ?? ""}">
+  <label>Duration (days)</label><input id="pd" type="number" value="${p?.duration_days ?? 30}"><label>Discount percent</label><input id="pc" type="number" value="${p?.discount_percent ?? 0}">
+  <label>Promo text (optional)</label><input id="pt" value="${esc(p?.promo_text)}"><label>Features (one per line)</label><textarea id="pf">${esc((p?.features || []).join("\n"))}</textarea>
+  <label>Order (small number shows first)</label><input id="ps" type="number" value="${p?.sort ?? 0}"><label>Visible in app</label><select id="pa"><option value="1">Yes</option><option value="0" ${p && !p.active ? "selected" : ""}>No</option></select>
+  <div class="row" style="margin-top:14px"><button id="sv">Save plan</button>${p ? '<button class="sec" id="cn">Cancel</button>' : ""}</div></div>`;
+  const show = p => {
+    m.innerHTML = form(p) + plans.map(x => `<div class="card"><b>${esc(x.name)}</b> - ${money(x.price)} / ${x.duration_days} days ${x.active ? "" : '<span class="pill">hidden</span>'}<div class="row" style="margin-top:8px"><button class="sm sec" data-e="${x.id}">Edit</button><button class="sm red" data-d="${x.id}">Delete</button></div></div>`).join("");
+    $("#sv").onclick = async () => {
+      const d = { name: $("#pn").value.trim(), price: parseFloat($("#pp").value) || 0, duration_days: parseInt($("#pd").value) || 30, discount_percent: parseFloat($("#pc").value) || 0, promo_text: $("#pt").value.trim(), features: $("#pf").value.split("\n").map(s => s.trim()).filter(Boolean), sort: parseInt($("#ps").value) || 0, active: $("#pa").value === "1" };
+      if (!d.name) return toast("Enter a plan name");
+      if (p) await setDoc(doc(db, "plans", p.id), d); else await addDoc(collection(db, "plans"), d);
+      toast("Saved"); route();
+    };
+    if (p) $("#cn").onclick = () => show(null);
+    m.querySelectorAll("[data-e]").forEach(b => b.onclick = () => { show(plans.find(x => x.id === b.dataset.e)); scrollTo(0, 0); });
+    m.querySelectorAll("[data-d]").forEach(b => b.onclick = async () => { if (confirm("Delete this plan?")) { await deleteDoc(doc(db, "plans", b.dataset.d)); route(); } });
+  };
+  show(null);
+};
+
+// ---------------------------------------------------------------- settings pages
+async function saveCfg(d) { await setDoc(doc(db, "config", "app"), d, { merge: true }); Object.assign(CFG, d); toast("Saved"); }
+function settingsPage(fields, title, note) {
+  return async m => {
+    const c = (await getDoc(doc(db, "config", "app"))).data() || {};
+    m.innerHTML = `<div class="card"><h3 style="margin-top:0">${title}</h3>${note ? `<p class="dim">${note}</p>` : ""}${fields.map(f => `<label>${f.l}</label>` + (f.t === "area" ? `<textarea id="f_${f.k}" style="min-height:${f.h || 140}px">${esc(c[f.k])}</textarea>`
+      : f.t === "bool" ? `<select id="f_${f.k}"><option value="1">Yes</option><option value="0" ${c[f.k] === false ? "selected" : ""}>No</option></select>`
+      : `<input id="f_${f.k}" type="${f.t === "num" ? "number" : "text"}" value="${esc(c[f.k] ?? f.d ?? "")}">`)).join("")}<div style="margin-top:14px"><button id="sv">Save</button></div></div>`;
+    $("#sv").onclick = () => { const d = {}; fields.forEach(f => { const v = $("#f_" + f.k).value; d[f.k] = f.t === "num" ? (parseFloat(v) || 0) : f.t === "bool" ? v === "1" : v; }); saveCfg(d); };
+  };
+}
+PAGES.settings = settingsPage([{ k: "app_name", l: "App name" }, { k: "payment_info", l: "How riders pay (shown on the Buy a plan screen, e.g. your UPI id)", t: "area", h: 110 }], "General settings");
+PAGES.refsettings = settingsPage([{ k: "referral_reward_amount", l: "Reward for the referrer (INR)", t: "num" }, { k: "referral_rides_required", l: "Matched rides the friend needs", t: "num" }, { k: "referral_link_base", l: "Referral link (use {code} where the code goes, or leave empty)" }], "Referral settings", "A friend counts after getting this many real matched rides. Rewards appear under Referrals for you to pay.");
+PAGES.ridesettings = settingsPage([{ k: "engine_requires_plan", l: "Engine needs an active plan", t: "bool" }, { k: "ride_stale_seconds", l: "Ignore ride offers older than (seconds)", t: "num", d: 20 }], "Ride settings");
+PAGES.legal = settingsPage([{ k: "legal_terms", l: "Terms and conditions", t: "area" }, { k: "legal_privacy", l: "Privacy policy", t: "area" }, { k: "legal_refund", l: "Refund policy", t: "area" }], "Legal pages", "Shown in the app under Profile. Leave empty to use the built-in short text.");
+
+// ---------------------------------------------------------------- notifications
+PAGES.notify = async m => {
+  const list = (await all("notifications")).sort((a, b) => (b.created_ms || 0) - (a.created_ms || 0)).slice(0, 30);
+  m.innerHTML = `<div class="card"><h3 style="margin-top:0">Send a notification</h3><label>To</label><input id="to" placeholder="all  (or a mobile number like 9876543210)" value="all"><label>Title</label><input id="ti"><label>Message</label><textarea id="bo"></textarea><div style="margin-top:12px"><button id="sn">Send</button></div></div>
+  ${list.map(n => `<div class="card"><b>${esc(n.title)}</b> <span class="pill">${n.target === "all" ? "everyone" : "one user"}</span><br>${esc(n.body)}<br><span class="dim">${fmt(n.created_ms)}</span> <button class="sm red" data-d="${n.id}">Delete</button></div>`).join("")}`;
+  $("#sn").onclick = async () => {
+    let target = $("#to").value.trim().toLowerCase() || "all";
+    if (target !== "all") { const d = target.replace(/\D/g, "").slice(-10); const s = await getDoc(doc(db, "mobiles", "+91" + d)); if (!s.exists()) return toast("Mobile not found"); target = s.data().uid; }
+    if (!$("#ti").value.trim()) return toast("Enter a title");
+    await addDoc(collection(db, "notifications"), { target, title: $("#ti").value.trim(), body: $("#bo").value.trim(), created_ms: Date.now() });
+    toast("Sent"); route();
+  };
+  m.querySelectorAll("[data-d]").forEach(b => b.onclick = async () => { await deleteDoc(doc(db, "notifications", b.dataset.d)); route(); });
+};
+
+// ---------------------------------------------------------------- account
+PAGES.account = async m => {
+  m.innerHTML = `<div class="card"><h3 style="margin-top:0">Change password</h3><label>New password (min 8 characters)</label><input id="np" type="password" autocomplete="new-password"><div style="margin-top:12px"><button id="sv">Change</button></div></div>`;
+  $("#sv").onclick = async () => { const p = $("#np").value; if (p.length < 8) return toast("Too short"); try { await updatePassword(auth.currentUser, p); toast("Password changed"); } catch (e) { toast("Please logout, login again and retry"); } };
+};
+
+boot();
+</script>
+</body>
+</html>

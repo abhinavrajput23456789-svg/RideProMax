@@ -1,0 +1,523 @@
+package com.ridepromax.ui;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.appcompat.widget.SwitchCompat;
+
+import com.ridepromax.R;
+import com.ridepromax.data.DemoStore;
+import com.ridepromax.engine.RideRules;
+import com.ridepromax.data.Fb;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/** The RidePro customer screens: splash, welcome, login, register, home, rules, wallet, refer, plans, profile, legal. */
+final class ScreensMain {
+    private ScreensMain() {}
+
+    static final int[] MAIN = {10, 14, 32, 34, 39, 48};
+
+    static boolean handles(int id) {
+        return id == 1 || id == 2 || id == 6 || id == 7 || id == 8 || id == 10 || id == 14 || id == 32 || id == 34
+                || id == 39 || id == 48 || id == 57 || id == 58;
+    }
+
+    static void build(ScreenActivity a, int id, LinearLayout root) {
+        switch (id) {
+            case 1: splash(a, root); break;
+            case 2: welcome(a, root); break;
+            case 6: auth(a, root); break;
+            case 7: register(a, root); break;
+            case 8: login(a, root); break;
+            case 10: home(a, root); break;
+            case 14: rules(a, root); break;
+            case 32: wallet(a, root); break;
+            case 34: refer(a, root); break;
+            case 39: ServerScreens.plans(a, root); break;
+            case 48: profile(a, root); break;
+            case 57: legal(a, root, "terms"); break;
+            case 58: legal(a, root, "privacy"); break;
+            default: break;
+        }
+    }
+
+    private static String fmt(double v) { return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v); }
+
+    // ------------------------------------------------------------------ launch
+    private static void splash(ScreenActivity a, LinearLayout root) {
+        Context c = a;
+        DemoStore s = a.store;
+        root.setGravity(Gravity.CENTER);
+        ImageView logo = new ImageView(c);
+        logo.setImageResource(R.drawable.ridepro_logo);
+        logo.setAdjustViewBounds(true);
+        root.addView(logo, new LinearLayout.LayoutParams(Ui.dp(c, 240), Ui.dp(c, 170)));
+        TextView n = Ui.text(c, "RidePro", 32, R.color.text, true);
+        n.setGravity(Gravity.CENTER);
+        Ui.add(root, n, 24);
+        logo.setScaleX(0.6f); logo.setScaleY(0.6f); logo.setAlpha(0f);
+        logo.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(700).start();
+        n.setAlpha(0f);
+        n.animate().alpha(1f).setStartDelay(350).setDuration(600).start();
+        if (s.loggedIn() && !Fb.signedIn()) s.logout();   // Firebase session is gone: ask for login again
+        Fb.fetchConfig(c, null);
+        FloatingBubbleService.startIfEnabled(a);
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (a.isFinishing() || a.isDestroyed()) return;
+            a.reset(s.loggedIn() ? 10 : s.onboarded() ? 8 : 2);
+        }, 1800);
+    }
+
+    private static void welcome(ScreenActivity a, LinearLayout root) {
+        Context c = a;
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        ImageView logo = new ImageView(c);
+        logo.setImageResource(R.drawable.ridepro_logo);
+        logo.setAdjustViewBounds(true);
+        Ui.add(root, logo, 30);
+        logo.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 220), Ui.dp(c, 150)));
+        TextView t = Ui.text(c, "Welcome to RidePro", 26, R.color.text, true);
+        t.setGravity(Gravity.CENTER);
+        Ui.add(root, t, 24);
+        TextView b = Ui.text(c, "Set your rules once. RidePro watches the ride offers and alerts you when one matches, so you only take rides that are worth it.", 15, R.color.text_dim, false);
+        b.setGravity(Gravity.CENTER);
+        Ui.add(root, b, 12);
+        String[][] pts = {{"Your rules", "Vehicle, distance, earning and places."}, {"Instant alerts", "You accept the ride yourself in the ride app."}, {"Refer and earn", "Rewards when your friends ride."}};
+        int[] ic = {R.drawable.ic_rules, R.drawable.ic_bell, R.drawable.ic_gift};
+        for (int i = 0; i < pts.length; i++) {
+            LinearLayout k = Ui.card(c, root);
+            k.setOrientation(LinearLayout.HORIZONTAL);
+            k.setGravity(Gravity.CENTER_VERTICAL);
+            k.addView(Ui.icon(c, ic[i], 28, R.color.yellow));
+            LinearLayout tx = new LinearLayout(c);
+            tx.setOrientation(LinearLayout.VERTICAL);
+            tx.setPadding(Ui.dp(c, 14), 0, 0, 0);
+            tx.addView(Ui.text(c, pts[i][0], 16, R.color.text, true));
+            tx.addView(Ui.dim(c, pts[i][1]));
+            k.addView(tx);
+        }
+        Ui.add(root, Ui.primary(c, "Continue", () -> { a.store.setOnboarded(true); a.reset(6); }), 22);
+        Motion.enter(root);
+    }
+
+    private static void auth(ScreenActivity a, LinearLayout root) {
+        Context c = a;
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        ImageView logo = new ImageView(c);
+        logo.setImageResource(R.drawable.ridepro_logo);
+        logo.setAdjustViewBounds(true);
+        root.addView(logo, new LinearLayout.LayoutParams(Ui.dp(c, 200), Ui.dp(c, 140)));
+        TextView t = Ui.text(c, "Get started", 24, R.color.text, true);
+        t.setGravity(Gravity.CENTER);
+        Ui.add(root, t, 20);
+        Ui.add(root, Ui.primary(c, "Login", () -> a.go(8)), 24);
+        Ui.add(root, Ui.secondary(c, "Create account", () -> a.go(7)), 10);
+    }
+
+    private static void emailRow(ScreenActivity a, LinearLayout k, EditText mail) {
+        mail.setFocusable(false);
+        mail.setClickable(false);
+        k.addView(Ui.secondary(a, "Choose Google account", () -> a.pickEmail(mail::setText)), Ui.lp(a, 8));
+    }
+
+    private static void register(ScreenActivity a, LinearLayout root) {
+        Context c = a;
+        DemoStore s = a.store;
+        LinearLayout k = Ui.card(c, root);
+        k.addView(Ui.title(c, "Create account"));
+        LinearLayout form = new LinearLayout(c);
+        form.setOrientation(LinearLayout.VERTICAL);
+        k.addView(form);
+        EditText name = Ui.field(c, form, "Name", "Your name", InputType.TYPE_TEXT_FLAG_CAP_WORDS, "");
+        EditText mob = Ui.field(c, form, "Mobile number", "10-digit number", InputType.TYPE_CLASS_PHONE, "");
+        EditText mail = Ui.field(c, form, "Email", "Choose from this phone", InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, "");
+        emailRow(a, form, mail);
+        EditText ref = Ui.field(c, form, "Referral code (optional)", "If you have one", InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS, "");
+        TextView msg = Ui.text(c, "", 13, R.color.red, false);
+        form.addView(msg, Ui.lp(c, 10));
+        Ui.add(form, Ui.primary(c, "Create account", () -> {
+            String nm = name.getText().toString().trim();
+            String m = DemoStore.normalizeMobile(mob.getText().toString());
+            String em = DemoStore.normalizeEmail(mail.getText().toString());
+            if (nm.length() < 2) { msg.setText("Enter your name."); return; }
+            if (m == null) { msg.setText("Enter a valid 10-digit mobile number."); return; }
+            if (em == null) { msg.setText("Choose your email with the Google account button."); return; }
+            AuthFlow.register(a, nm, mob.getText().toString().trim(), em, ref.getText().toString().trim(), msg);
+        }), 14);
+        TextView ex = Ui.text(c, "", 14, R.color.text, false);
+        k.addView(ex, Ui.lp(c, 6));
+        // a phone that already has an account must log in
+        AuthFlow.deviceCheck(a, d -> {
+            if (d == null || !d.optBoolean("registered")) return;
+            form.setVisibility(View.GONE);
+            ex.setText("This phone is already registered.\nMobile: " + d.optString("mobile_hint") + "\nEmail: " + d.optString("email_hint") + "\n\nPlease log in.");
+        });
+        Ui.add(root, Ui.secondary(c, "I already have an account? Login", () -> a.go(8)), 10);
+    }
+
+    private static void login(ScreenActivity a, LinearLayout root) {
+        Context c = a;
+        LinearLayout k = Ui.card(c, root);
+        k.addView(Ui.title(c, "Login"));
+        k.addView(Ui.dim(c, "Use the mobile number and email you registered with."), Ui.lp(c, 4));
+        EditText mob = Ui.field(c, k, "Mobile number", "10-digit number", InputType.TYPE_CLASS_PHONE, "");
+        EditText mail = Ui.field(c, k, "Email", "Choose from this phone", InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, "");
+        emailRow(a, k, mail);
+        TextView msg = Ui.text(c, "", 13, R.color.red, false);
+        k.addView(msg, Ui.lp(c, 10));
+        Ui.add(root, Ui.primary(c, "Login", () -> {
+            String m = DemoStore.normalizeMobile(mob.getText().toString());
+            String em = DemoStore.normalizeEmail(mail.getText().toString());
+            if (m == null) { msg.setText("Enter a valid 10-digit mobile number."); return; }
+            if (em == null) { msg.setText("Choose your email with the Google account button."); return; }
+            AuthFlow.login(a, mob.getText().toString().trim(), em, msg);
+        }), 16);
+        Ui.add(root, Ui.secondary(c, "I don't have an account", () -> a.go(7)), 8);
+        TextView rec = Ui.text(c, "Changed phone? Request account recovery", 13, R.color.blue, false);
+        rec.setGravity(Gravity.CENTER);
+        rec.setOnClickListener(v -> a.go(43));
+        Ui.add(root, rec, 16);
+    }
+
+    // ------------------------------------------------------------------ home
+    static void setEngine(ScreenActivity a, boolean on) {
+        DemoStore s = a.store;
+        if (on) {
+            if (!s.canRunEngine()) { Ui.toast(a, "Buy a plan to turn the engine on."); a.go(39); return; }
+            s.setConsent("monitoring", true);
+            s.setConsent("alerts", true);
+            s.setConsent("notifications", true);
+            s.setEngineState(DemoStore.ENGINE_RUNNING);
+            PermissionPopup.reset();
+        } else {
+            s.setEngineState(DemoStore.ENGINE_STOPPED);
+        }
+    }
+
+    private static void refreshPlan(ScreenActivity a) {
+        DemoStore s = a.store;
+        if (!s.loggedIn()) return;
+        Fb.touch();
+        Fb.refreshPlan(a, (ok, err) -> {
+            if (err != null || a.isFinishing() || a.isDestroyed()) return;
+            if (Boolean.FALSE.equals(ok)) { AuthFlow.logout(a); return; }
+            boolean active = s.planActive();
+            if (!active && s.engineRunning() && s.engineRequiresPlan()) s.setEngineState(DemoStore.ENGINE_STOPPED);
+            String sig = active + s.planName() + s.planEnds();
+            if (!sig.equals(lastPlanSig) && a.screenId == 10) { lastPlanSig = sig; a.render(); }
+            lastPlanSig = sig;
+        });
+    }
+
+    private static String lastPlanSig = "";
+
+    private static void home(ScreenActivity a, LinearLayout root) {
+        Context c = a;
+        DemoStore s = a.store;
+        refreshPlan(a);
+        Ui.add(root, Ui.text(c, "Hi, " + (s.name().isEmpty() ? "Rider" : s.name()), 20, R.color.text, true), 6);
+
+        if (!s.canRunEngine()) {
+            LinearLayout k = Ui.card(c, root);
+            k.setGravity(Gravity.CENTER_HORIZONTAL);
+            k.addView(Ui.icon(c, R.drawable.ic_star, 44, R.color.yellow));
+            TextView t = Ui.text(c, "Buy a plan", 22, R.color.text, true);
+            t.setGravity(Gravity.CENTER);
+            k.addView(t, Ui.lp(c, 10));
+            TextView d = Ui.dim(c, "Choose a plan to start finding rides that match your rules.");
+            d.setGravity(Gravity.CENTER);
+            k.addView(d, Ui.lp(c, 6));
+            k.addView(Ui.primary(c, "See plans", () -> a.reset(39)), Ui.lp(c, 14));
+        } else {
+            boolean on = s.engineRunning();
+            LinearLayout k = Ui.card(c, root);
+            k.setGravity(Gravity.CENTER_HORIZONTAL);
+            ImageView pw = Ui.icon(c, R.drawable.ic_power, 72, on ? R.color.green : R.color.text_dim);
+            k.addView(pw);
+            TextView st = Ui.text(c, on ? "Engine ON" : "Engine OFF", 22, on ? R.color.green : R.color.text, true);
+            st.setGravity(Gravity.CENTER);
+            k.addView(st, Ui.lp(c, 8));
+            TextView d = Ui.dim(c, on ? "Reading ride offers and alerting you on a match." : "Switch on to start reading ride offers.");
+            d.setGravity(Gravity.CENTER);
+            k.addView(d, Ui.lp(c, 4));
+            SwitchCompat sw = new SwitchCompat(c);
+            sw.setChecked(on);
+            sw.setScaleX(1.5f); sw.setScaleY(1.5f);
+            sw.setOnCheckedChangeListener((bv, v) -> { if (v == s.engineRunning()) return; setEngine(a, v); a.render(); });
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sl.topMargin = Ui.dp(c, 16); sl.bottomMargin = Ui.dp(c, 6);
+            k.addView(sw, sl);
+            if (!s.planName().isEmpty()) k.addView(Ui.dim(c, "Plan: " + s.planName() + (s.planEnds().isEmpty() ? "" : " · until " + s.planEnds().split(" ")[0])), Ui.lp(c, 10));
+        }
+
+        int matched = 0, total = 0;
+        JSONArray h = s.history();
+        for (int i = 0; i < h.length(); i++) { total++; if ("MATCHED".equals(h.optJSONObject(i).optString("outcome"))) matched++; }
+        LinearLayout st = Ui.card(c, root);
+        Ui.kv(c, st, "Rides checked", String.valueOf(total));
+        Ui.kv(c, st, "Matched your rules", String.valueOf(matched));
+        Ui.kv(c, st, "Rules", s.rules().summary());
+
+        Ui.menuRow(c, root, R.drawable.ic_rules, "Edit my rules", () -> a.reset(14));
+        Ui.menuRow(c, root, R.drawable.ic_history, "Ride history", () -> a.go(25));
+        Ui.menuRow(c, root, R.drawable.ic_gift, "Refer and earn", () -> a.reset(34));
+
+        if (s.guidePending()) new Handler(Looper.getMainLooper()).post(() -> { if (!a.isFinishing()) GuideOverlay.show(a); });
+        else new Handler(Looper.getMainLooper()).post(() -> { if (!a.isFinishing()) PermissionPopup.refresh(a); });
+    }
+
+    // ------------------------------------------------------------------ rules
+    private static LinearLayout chipRow(Context c, LinearLayout parent) {
+        LinearLayout r = new LinearLayout(c);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        parent.addView(r, Ui.lp(c, 8));
+        return r;
+    }
+
+    private static void addChip(Context c, LinearLayout row, String label, Set<String> set) {
+        TextView ch = Ui.chip(c, label, set.contains(label), on -> { if (on) set.add(label); else set.remove(label); });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, Ui.dp(c, 8), 0);
+        row.addView(ch, lp);
+    }
+
+    private static double val(EditText e) {
+        String t = e.getText().toString().trim();
+        if (t.isEmpty()) return Double.NaN;
+        try { return Double.parseDouble(t); } catch (Exception x) { return Double.NaN; }
+    }
+
+    private static boolean bad(EditText e) {
+        return !e.getText().toString().trim().isEmpty() && Double.isNaN(val(e));
+    }
+
+    private static void placeList(ScreenActivity a, LinearLayout parent, String title, String hint, Set<String> words) {
+        Context c = a;
+        LinearLayout k = Ui.card(c, parent);
+        k.addView(Ui.text(c, title, 16, R.color.text, true));
+        k.addView(Ui.dim(c, hint), Ui.lp(c, 2));
+        LinearLayout list = new LinearLayout(c);
+        list.setOrientation(LinearLayout.VERTICAL);
+        k.addView(list);
+        for (String w : new LinkedHashSet<>(words)) addPlaceRow(c, list, words, w);
+        EditText in = Ui.field(c, k, "", "Type a place name", InputType.TYPE_TEXT_FLAG_CAP_WORDS, "");
+        k.addView(Ui.secondary(c, "Add place", () -> {
+            String w = in.getText().toString().trim();
+            if (w.length() < 2) { Ui.toast(c, "Enter a place name."); return; }
+            if (words.add(w)) addPlaceRow(c, list, words, w);
+            in.setText("");
+        }), Ui.lp(c, 8));
+    }
+
+    private static void addPlaceRow(Context c, LinearLayout list, Set<String> words, String w) {
+        LinearLayout r = new LinearLayout(c);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, Ui.dp(c, 6), 0, Ui.dp(c, 6));
+        r.addView(Ui.icon(c, R.drawable.ic_pin, 20, R.color.yellow));
+        TextView t = Ui.text(c, w, 15, R.color.text, false);
+        t.setPadding(Ui.dp(c, 10), 0, 0, 0);
+        r.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView x = Ui.icon(c, R.drawable.ic_close, 22, R.color.text_dim);
+        x.setPadding(Ui.dp(c, 6), Ui.dp(c, 6), Ui.dp(c, 6), Ui.dp(c, 6));
+        x.setOnClickListener(v -> { words.remove(w); list.removeView(r); });
+        r.addView(x);
+        list.addView(r);
+    }
+
+    private static void rules(ScreenActivity a, LinearLayout root) {
+        Context c = a;
+        DemoStore s = a.store;
+        RideRules r = s.rules();
+        Set<String> veh = new LinkedHashSet<>(r.vehicleOn ? r.vehicles : new LinkedHashSet<String>());
+        Set<String> svc = new LinkedHashSet<>(r.serviceOn ? r.services : new LinkedHashSet<String>());
+        Set<String> avoid = new LinkedHashSet<>(r.avoidWords);
+        Set<String> prefer = new LinkedHashSet<>(r.destinationWords);
+
+        LinearLayout k = Ui.card(c, root);
+        k.addView(Ui.text(c, "Vehicle", 16, R.color.text, true));
+        k.addView(Ui.dim(c, "Leave all off to accept any vehicle."), Ui.lp(c, 2));
+        LinearLayout vr = chipRow(c, k);
+        for (String v : new String[]{"Bike", "Auto", "Cab"}) addChip(c, vr, v, veh);
+        k.addView(Ui.text(c, "Service", 16, R.color.text, true), Ui.lp(c, 14));
+        LinearLayout sr = chipRow(c, k);
+        for (String v : new String[]{"Ride", "Parcel"}) addChip(c, sr, v, svc);
+
+        LinearLayout d = Ui.card(c, root);
+        d.addView(Ui.text(c, "Distance", 16, R.color.text, true));
+        d.addView(Ui.dim(c, "Leave a box empty to switch that limit off."), Ui.lp(c, 2));
+        EditText pMin = Ui.field(c, d, "Pickup distance, minimum (km)", "e.g. 0.5", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, r.minPickupKmOn ? fmt(r.minPickupKm) : "");
+        EditText pMax = Ui.field(c, d, "Pickup distance, maximum (km)", "e.g. 2", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, r.maxPickupKmOn ? fmt(r.maxPickupKm) : "");
+        EditText dMin = Ui.field(c, d, "Drop distance, minimum (km)", "e.g. 3", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, r.minTripKmOn ? fmt(r.minTripKm) : "");
+        EditText dMax = Ui.field(c, d, "Drop distance, maximum (km)", "e.g. 15", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, r.maxTripKmOn ? fmt(r.maxTripKm) : "");
+
+        LinearLayout e = Ui.card(c, root);
+        SwitchCompat earn = Ui.toggle(c, e, "Only rides in my earning range", r.minFareOn || r.maxFareOn);
+        e.addView(Ui.dim(c, "Set the lowest and highest fare (₹) you want."), Ui.lp(c, 2));
+        EditText fMin = Ui.field(c, e, "Minimum earning (₹)", "e.g. 80", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, r.minFareOn ? fmt(r.minFare) : "");
+        EditText fMax = Ui.field(c, e, "Maximum earning (₹)", "e.g. 500", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, r.maxFareOn ? fmt(r.maxFare) : "");
+
+        placeList(a, root, "Places to avoid", "Rides going to these places are skipped. Works when the ride app shows the drop place.", avoid);
+        placeList(a, root, "Places I prefer", "Only rides going to these places match. Leave empty for any place.", prefer);
+
+        TextView msg = Ui.text(c, "", 13, R.color.red, false);
+        Ui.add(root, msg, 10);
+        Ui.add(root, Ui.primary(c, "Save rules", () -> {
+            if (bad(pMin) || bad(pMax) || bad(dMin) || bad(dMax) || bad(fMin) || bad(fMax)) { msg.setText("Enter numbers only."); return; }
+            RideRules n = s.rules();
+            n.vehicleOn = !veh.isEmpty(); n.vehicles = new LinkedHashSet<>(veh.isEmpty() ? java.util.Arrays.asList("Bike", "Auto", "Cab") : veh);
+            n.serviceOn = !svc.isEmpty(); n.services = new LinkedHashSet<>(svc.isEmpty() ? java.util.Arrays.asList("Ride", "Parcel") : svc);
+            n.minPickupKmOn = !Double.isNaN(val(pMin)); if (n.minPickupKmOn) n.minPickupKm = val(pMin);
+            n.maxPickupKmOn = !Double.isNaN(val(pMax)); if (n.maxPickupKmOn) n.maxPickupKm = val(pMax);
+            n.minTripKmOn = !Double.isNaN(val(dMin)); if (n.minTripKmOn) n.minTripKm = val(dMin);
+            n.maxTripKmOn = !Double.isNaN(val(dMax)); if (n.maxTripKmOn) n.maxTripKm = val(dMax);
+            boolean eo = earn.isChecked();
+            n.minFareOn = eo && !Double.isNaN(val(fMin)); if (n.minFareOn) n.minFare = val(fMin);
+            n.maxFareOn = eo && !Double.isNaN(val(fMax)); if (n.maxFareOn) n.maxFare = val(fMax);
+            n.avoidWords = new LinkedHashSet<>(avoid); n.avoidOn = !avoid.isEmpty();
+            n.destinationWords = new LinkedHashSet<>(prefer); n.destinationOn = !prefer.isEmpty();
+            List<String> errs = n.validate();
+            if (!errs.isEmpty()) { msg.setText(errs.get(0)); return; }
+            msg.setText("");
+            s.saveRules(n);
+            Ui.toast(c, "Rules saved");
+        }), 6);
+        Ui.add(root, Ui.secondary(c, "More filters", () -> a.go(15)), 8);
+    }
+
+    // ------------------------------------------------------------------ wallet / refer
+    private static void wallet(ScreenActivity a, LinearLayout root) { walletBody(a, root); }
+
+    static void walletBody(ScreenActivity a, LinearLayout root) {
+        Context c = a;
+        DemoStore s = a.store;
+        LinearLayout p = Ui.card(c, root);
+        p.addView(Ui.text(c, "My plan", 16, R.color.text, true));
+        if (s.planActive()) {
+            Ui.kv(c, p, "Plan", s.planName());
+            Ui.kv(c, p, "Valid until", s.planEnds());
+        } else {
+            p.addView(Ui.dim(c, "No active plan."), Ui.lp(c, 4));
+            p.addView(Ui.primary(c, "Buy a plan", () -> a.reset(39)), Ui.lp(c, 10));
+        }
+        LinearLayout k = Ui.card(c, root);
+        k.addView(Ui.text(c, "Referral rewards", 16, R.color.text, true));
+        TextView ld = Ui.dim(c, "Loading...");
+        k.addView(ld, Ui.lp(c, 6));
+        Fb.myReferrals((arr, err) -> {
+            if (a.isFinishing() || a.isDestroyed()) return;
+            k.removeView(ld);
+            if (err != null) { k.addView(Ui.dim(c, err)); return; }
+            double pending = 0, paid = 0;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject r = arr.optJSONObject(i);
+                if ("qualified".equals(r.optString("status"))) pending += r.optDouble("reward_amount", 0);
+                else if ("paid".equals(r.optString("status"))) paid += r.optDouble("reward_amount", 0);
+            }
+            Ui.kv(c, k, "Waiting for payment", ServerScreens.money(pending));
+            Ui.kv(c, k, "Paid to you", ServerScreens.money(paid));
+        });
+    }
+
+    private static void refer(ScreenActivity a, LinearLayout root) { referBody(a, root); }
+
+    static void referBody(ScreenActivity a, LinearLayout root) {
+        Context c = a;
+        DemoStore s = a.store;
+        JSONObject rf = s.config().optJSONObject("referral");
+        int need = rf == null ? 10 : rf.optInt("rides_required", 10);
+        double reward = rf == null ? 0 : rf.optDouble("reward_amount", 0);
+        String base = rf == null ? "" : rf.optString("link_base", "");
+        String code = s.myCode();
+        String link = base.isEmpty() ? "" : base.contains("{code}") ? base.replace("{code}", code) : base + code;
+        LinearLayout k = Ui.card(c, root);
+        k.addView(Ui.dim(c, "Your referral code"));
+        k.addView(Ui.text(c, code, 28, R.color.yellow, true), Ui.lp(c, 4));
+        k.addView(Ui.dim(c, "When a friend you refer gets " + need + " matched rides, you earn " + ServerScreens.money(reward) + "."), Ui.lp(c, 8));
+        String msgText = "Join RidePro with my code " + code + (link.isEmpty() ? "" : "\n" + link);
+        k.addView(Ui.primary(c, "Share", () -> {
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, msgText);
+            a.startActivity(android.content.Intent.createChooser(i, "Share"));
+        }), Ui.lp(c, 12));
+        k.addView(Ui.secondary(c, "Copy code", () -> {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("code", code));
+            Ui.toast(c, "Copied");
+        }), Ui.lp(c, 8));
+        TextView ld = Ui.dim(c, "Loading...");
+        root.addView(ld, Ui.lp(c, 12));
+        Fb.myReferrals((arr, err) -> {
+            if (a.isFinishing() || a.isDestroyed()) return;
+            root.removeView(ld);
+            if (err != null) { Ui.card(c, root).addView(Ui.body(c, err)); return; }
+            int rewarded = 0;
+            for (int i = 0; i < arr.length(); i++) { String st = arr.optJSONObject(i).optString("status"); if (st.equals("qualified") || st.equals("paid")) rewarded++; }
+            LinearLayout st = Ui.card(c, root);
+            Ui.kv(c, st, "Friends joined", String.valueOf(arr.length()));
+            Ui.kv(c, st, "Rewards earned", String.valueOf(rewarded));
+            if (arr.length() == 0) return;
+            root.addView(Ui.text(c, "People who joined", 16, R.color.text, true), Ui.lp(c, 14));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject x = arr.optJSONObject(i);
+                String nm = x.optString("referred_name");
+                LinearLayout row = Ui.card(c, root);
+                row.addView(Ui.text(c, nm.isEmpty() ? "Friend" : nm, 15, R.color.text, true));
+                Ui.kv(c, row, "Joined", ServerScreens.date(x.optLong("created_at")));
+                Ui.kv(c, row, "Matched rides", x.optInt("matched_count") + " of " + need);
+                Ui.kv(c, row, "Status", x.optString("status"));
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ profile / legal
+    private static void profile(ScreenActivity a, LinearLayout root) {
+        Context c = a;
+        DemoStore s = a.store;
+        LinearLayout k = Ui.card(c, root);
+        k.addView(Ui.text(c, s.name().isEmpty() ? "Rider" : s.name(), 20, R.color.text, true));
+        Ui.kv(c, k, "Mobile", s.mobile());
+        Ui.kv(c, k, "Email", s.email());
+        Ui.menuRow(c, root, R.drawable.ic_person, "Edit profile", () -> a.go(41));
+        Ui.menuRow(c, root, R.drawable.ic_shield, "Permissions", () -> a.go(5));
+        Ui.menuRow(c, root, R.drawable.ic_star, "My subscription", () -> a.go(40));
+        Ui.menuRow(c, root, R.drawable.ic_bell, "Notifications", () -> a.go(44));
+        Ui.menuRow(c, root, R.drawable.ic_history, "Ride history", () -> a.go(25));
+        Ui.menuRow(c, root, R.drawable.ic_access, "Help and support", () -> a.go(45));
+        Ui.menuRow(c, root, R.drawable.ic_shield, "Terms and conditions", () -> a.go(57));
+        Ui.menuRow(c, root, R.drawable.ic_lock, "Privacy policy", () -> a.go(58));
+        Ui.menuRow(c, root, R.drawable.ic_check, "Refund policy", () -> ScreenActivity.open(a, 57, "refund"));
+        Ui.menuRow(c, root, R.drawable.ic_pin, "About", () -> a.go(56));
+        Ui.menuRow(c, root, R.drawable.ic_logout, "Logout", () -> a.go(59));
+        Ui.add(root, Ui.secondary(c, "Delete account", () -> a.go(60)), 10);
+    }
+
+    private static void legal(ScreenActivity a, LinearLayout root, String which) {
+        Context c = a;
+        if ("terms".equals(which) && "refund".equals(a.arg)) which = "refund";
+        JSONObject l = a.store.config().optJSONObject("legal");
+        String text = l == null ? "" : l.optString(which, "");
+        if (text.isEmpty()) {
+            if ("privacy".equals(which)) text = "We collect your name, mobile number, email and device details to run your account. Location and screen text are used only on your phone to compare ride offers with your rules. We do not sell your data. You can ask us to delete your account from Profile.";
+            else if ("refund".equals(which)) text = "Plan payments are refunded only as described by the operator. For any payment problem contact support from Profile.";
+            else text = "By using RidePro you agree to use it only to receive alerts for ride offers that match your rules and to accept rides yourself in the ride app. Plans and rewards are set by the operator.";
+        }
+        LinearLayout k = Ui.card(c, root);
+        k.addView(Ui.text(c, "refund".equals(which) ? "Refund policy" : "privacy".equals(which) ? "Privacy policy" : "Terms and conditions", 18, R.color.text, true));
+        k.addView(Ui.body(c, text), Ui.lp(c, 10));
+    }
+}

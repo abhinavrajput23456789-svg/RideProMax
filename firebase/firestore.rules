@@ -1,0 +1,108 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function cfg() { return get(/databases/$(database)/documents/config/app).data; }
+
+    // ---- public settings: app name, legal texts, referral rules, ride settings, payment info
+    match /config/{doc} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ---- plans are created by the admin only
+    match /plans/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ---- first admin: allowed only while meta/admin_setup does not exist
+    match /meta/{doc} {
+      allow read: if true;
+      allow create: if signedIn() && doc == 'admin_setup'
+                    && !exists(/databases/$(database)/documents/meta/admin_setup);
+      allow update, delete: if false;
+    }
+    match /admins/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid
+                    && !exists(/databases/$(database)/documents/meta/admin_setup);
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- users: a rider can create and read their own document but can never change plan or status
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid
+                    && request.resource.data.keys().hasOnly(['full_name','mobile','email','referral_code','referred_by','install_id','created_at','last_seen_at'])
+                    && request.resource.data.keys().hasAll(['full_name','mobile','email','referral_code']);
+      allow update: if signedIn() && request.auth.uid == uid
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['full_name','install_id','last_seen_at']);
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- one document per mobile number, per referral code, per phone
+    match /mobiles/{m} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+    match /codes/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+    match /devices/{install} {
+      allow get: if true;   // returns only masked hints; the id is a random UUID
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow update: if signedIn() && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid;
+      allow delete: if isAdmin();
+    }
+
+    // ---- referrals: id = the referred rider's uid
+    match /referrals/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || resource.data.referrer_uid == request.auth.uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid
+                    && request.resource.data.referrer_uid != request.auth.uid
+                    && request.resource.data.status == 'joined'
+                    && request.resource.data.matched_count == 0
+                    && exists(/databases/$(database)/documents/codes/$(request.resource.data.referrer_code))
+                    && get(/databases/$(database)/documents/codes/$(request.resource.data.referrer_code)).data.uid == request.resource.data.referrer_uid;
+      allow update: if signedIn() && request.auth.uid == uid && (
+                      ( request.resource.data.diff(resource.data).affectedKeys().hasOnly(['matched_count'])
+                        && request.resource.data.matched_count == resource.data.matched_count + 1 )
+                   || ( request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reward_amount','qualified_at'])
+                        && resource.data.status == 'joined'
+                        && request.resource.data.status == 'qualified'
+                        && resource.data.matched_count >= cfg().referral_rides_required
+                        && request.resource.data.reward_amount == cfg().referral_reward_amount )
+                    );
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- plan requests (the admin approves and activates the plan)
+    match /plan_requests/{id} {
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'pending';
+      allow update, delete: if isAdmin();
+    }
+
+    match /notifications/{id} {
+      allow read: if signedIn() && (resource.data.target == 'all' || resource.data.target == request.auth.uid || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    match /tickets/{id} {
+      allow read: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'open';
+      allow update, delete: if isAdmin();
+    }
+
+    match /deletion_requests/{uid} {
+      allow create: if signedIn() && request.auth.uid == uid;
+      allow read, update, delete: if isAdmin();
+    }
+  }
+}
