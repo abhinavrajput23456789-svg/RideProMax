@@ -164,4 +164,8 @@ final class ScreensA {
         Ui.add(root, Ui.secondary(c, "Recheck permissions", () -> a.render()), 12);
         Ui.add(root, Ui.primary(c, "Done", () -> { if (s.loggedIn()) a.reset(10); else a.go(6); }), 8);
     }
+
+    static void serverCard(ScreenActivity a, LinearLayout root) {
+        Ui.toast(a, "Developer setup is not available in this build.");
+    }
 }
