@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://android.com"
-    package="com.ridepromax.app">
+<manifest xmlns:android="http://android.com">
 
     <!-- Match alerts: vibration + notification (Android 13+ asks the rider at runtime). INTERNET is added when the backend is wired in. -->
     <uses-permission android:name="android.permission.VIBRATE" />
