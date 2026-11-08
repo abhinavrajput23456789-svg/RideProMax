@@ -162,6 +162,13 @@ public final class DemoStore {
     public void setSelectedPlan(String name, int id, boolean free) {
         p.edit().putString("plan", name).putInt("planId", id).putBoolean("planFree", free).apply();
     }
+    public String pendingPlanId() { return p.getString("pendingPlanId", ""); }
+    public String pendingPlanName() { return p.getString("pendingPlanName", ""); }
+    public double pendingPlanPrice() { return Double.longBitsToDouble(p.getLong("pendingPlanPrice", 0L)); }
+    public void setPendingPlan(String id, String name, double price) {
+        p.edit().putString("pendingPlanId", id).putString("pendingPlanName", name)
+                .putLong("pendingPlanPrice", Double.doubleToRawLongBits(price)).apply();
+    }
     public boolean consent(String what) { return p.getBoolean("consent_" + what, false); }
     public void setConsent(String what, boolean v) { p.edit().putBoolean("consent_" + what, v).apply(); if ("monitoring".equals(what)) com.ridepromax.assist.MonitorService.sync(ctx); }
     public boolean floatingOn() { return p.getBoolean("floating", false); }
@@ -314,7 +321,7 @@ JSONObject o = new JSONObject().put("id", r.id).put("platform", r.platform).put(
 .put("fare", r.fare).put("pickupKm", r.pickupKm).put("tripKm", r.tripKm)
 .put("outcome", d.outcome.name()).put("reason", d.reasonText())
 .put("ts", System.currentTimeMillis()).put("nanos", d.evalNanos).put("simulated", simulated);
-if (extra != null) for (java.util.Iterator it = extra.keys(); it.hasNext(); ) { String k = it.next(); o.put(k, extra.opt(k)); }
+if (extra != null) for (java.util.Iterator<String> it = extra.keys(); it.hasNext(); ) { String k = it.next(); o.put(k, extra.opt(k)); }
 JSONArray old = history();
 JSONArray n = new JSONArray();
 n.put(o);
