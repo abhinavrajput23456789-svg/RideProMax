@@ -21,7 +21,7 @@ final class ScreensF {
                 
                 LinearLayout k = Ui.card(c, root);
                 k.addView(Ui.text(c, "Payment successful", 22, R.color.green, true));
-                k.addView(Ui.dim(c, "Your plan is activated once the payment is confirmed."), Ui.lp(c, 8));
+                k.addView(Ui.dim(c, s.planActive() ? "Your plan " + s.planName() + " is active until " + s.planEnds() + "." : "Your plan is activated once the payment is confirmed."), Ui.lp(c, 8));
                 Ui.add(root, Ui.primary(c, "Home", () -> a.reset(10)), 14);
                 break;
             }
