@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- the invite picture is made in the app cache and shared from here -->
+    <cache-path name="invite" path="invite/" />
+</paths>
