@@ -97,4 +97,170 @@ public final class RideTextParser {
     private static double num(String s) {
         try { return Double.parseDouble(s); } catch (NumberFormatException e) { return Double.NaN; }
     }
+
+    // =====================================================================================
+    //  Screen-text API: parseScreenText() -> ParsedRide (fare incl. tip, max distance)
+    // =====================================================================================
+
+    /** Result of {@link #parseScreenText(String)}. Never null; zero means "not found". */
+    public static final class ParsedRide {
+        /** Total payout = baseFare + tip. 0.0 when no fare was found. */
+        public double fare = 0.0;
+        /** Largest distance found on screen (trip drop distance). 0.0 when none found. */
+        public double distance = 0.0;
+        public double baseFare = 0.0;
+        public double tip = 0.0;
+
+        public double getFare() { return fare; }
+        public double getDistance() { return distance; }
+        public boolean hasFare() { return fare > 0.0; }
+        public boolean hasDistance() { return distance > 0.0; }
+
+        @Override public String toString() {
+            return "ParsedRide{fare=" + fare + ", base=" + baseFare + ", tip=" + tip + ", distance=" + distance + "}";
+        }
+    }
+
+    private static final String CUR = "(?<![A-Za-z])(?:₹|Rs\\.?|INR|रु\\.?|रुपये|रुपया|rupees?)";
+    private static final String AMT = "([0-9][0-9,]*(?:\\.[0-9]+)?)";
+    private static final String TIP_WORDS = "(?:tips?|extra|bonus|बख्शीश|बक्शीश|टिप|अतिरिक्त|एक्स्ट्रा)";
+
+    /** "₹59 + ₹30", "Rs. 150 + 20 Tip", "₹59 + ₹30 (Cash)". */
+    private static final Pattern FARE_COMBO = Pattern.compile(
+            CUR + "\\s*" + AMT + "\\s*\\+\\s*(?:" + CUR + "\\s*)?" + AMT, CI);
+    /** Currency before the number: "₹59", "Rs. 150", "INR 120". */
+    private static final Pattern FARE_PREFIX = Pattern.compile(CUR + "\\s*" + AMT, CI);
+    /** Currency after the number: "120 INR", "59 ₹", "150 rupees". */
+    private static final Pattern FARE_SUFFIX = Pattern.compile(
+            "(?<![0-9.,])" + AMT + "\\s*(?:INR|₹|रुपये|रुपया|rupees?|Rs\\b\\.?)", CI);
+    /** "Customer added ₹30.0 extra", "tip: ₹20", "extra Rs 10". */
+    private static final Pattern TIP_BEFORE = Pattern.compile(
+            "(?:" + TIP_WORDS + "|added)\\s*[:\\-]?\\s*" + CUR + "\\s*" + AMT, CI);
+    /** "₹30 tip", "20 extra", "₹30.0 टिप". */
+    private static final Pattern TIP_AFTER = Pattern.compile(
+            "(?:" + CUR + "\\s*)?" + AMT + "\\s*\\)?\\s*" + TIP_WORDS, CI);
+
+    private static final String DIST_UNIT =
+            "(?:kilometers?|kilometres?|kms?|किलोमीटर|कि\\.?\\s?मी\\.?|किमी|कीमी)";
+    private static final Pattern DISTANCE = Pattern.compile(
+            "(?<![0-9.,])" + AMT + "\\s*" + DIST_UNIT + "(?![A-Za-z])", CI);
+
+    /**
+     * Extracts the total fare (base + tip) and the largest distance from flat screen text.
+     * Always returns a non-null object; every extraction is individually guarded.
+     */
+    public static ParsedRide parseScreenText(String screenText) {
+        ParsedRide result = new ParsedRide();
+        if (screenText == null || screenText.trim().isEmpty()) return result;
+
+        String text;
+        try {
+            text = normalizeDigits(screenText);
+        } catch (Throwable t) {
+            text = screenText;
+        }
+
+        try {
+            extractFare(text, result);
+        } catch (Throwable ignored) {
+            result.fare = 0.0; result.baseFare = 0.0; result.tip = 0.0;
+        }
+        try {
+            result.distance = extractMaxDistance(text);
+        } catch (Throwable ignored) {
+            result.distance = 0.0;
+        }
+        return result;
+    }
+
+    private static void extractFare(String text, ParsedRide out) {
+        // 1) Explicit "base + tip" structure wins and is summed.
+        Matcher combo = FARE_COMBO.matcher(text);
+        while (combo.find()) {
+            double a = toDouble(combo.group(1));
+            double b = toDouble(combo.group(2));
+            if (a > 0) {
+                out.baseFare = a;
+                out.tip = b > 0 ? b : 0.0;
+                out.fare = out.baseFare + out.tip;
+                return;
+            }
+        }
+
+        // 2) Tip stated separately ("Customer added ₹30 extra"): remember it and its span so
+        //    the same number is not also treated as the base fare.
+        double tip = 0.0;
+        int tipStart = -1, tipEnd = -1;
+        Matcher t1 = TIP_BEFORE.matcher(text);
+        if (t1.find()) {
+            tip = toDouble(t1.group(1));
+            tipStart = t1.start(); tipEnd = t1.end();
+        } else {
+            Matcher t2 = TIP_AFTER.matcher(text);
+            while (t2.find()) {
+                // Only trust the "<number> extra/tip" form when a currency sign is attached.
+                String whole = t2.group();
+                if (whole.matches("(?is).*(?:₹|Rs|INR|रु|रुपये|रुपया|rupee).*")) {
+                    tip = toDouble(t2.group(1));
+                    tipStart = t2.start(); tipEnd = t2.end();
+                    break;
+                }
+            }
+        }
+
+        // 3) Base fare = first currency amount that is not the tip.
+        int bestPos = Integer.MAX_VALUE;
+        double base = 0.0;
+        Matcher p = FARE_PREFIX.matcher(text);
+        while (p.find()) {
+            if (tipStart >= 0 && p.start(1) >= tipStart && p.start(1) < tipEnd) continue;
+            double v = toDouble(p.group(1));
+            if (v > 0 && p.start() < bestPos) { bestPos = p.start(); base = v; }
+            break;
+        }
+        Matcher s = FARE_SUFFIX.matcher(text);
+        while (s.find()) {
+            if (tipStart >= 0 && s.start(1) >= tipStart && s.start(1) < tipEnd) continue;
+            double v = toDouble(s.group(1));
+            if (v > 0 && s.start() < bestPos) { bestPos = s.start(); base = v; }
+            break;
+        }
+
+        if (base > 0) {
+            out.baseFare = base;
+            out.tip = tip > 0 ? tip : 0.0;
+            out.fare = out.baseFare + out.tip;
+        }
+    }
+
+    private static double extractMaxDistance(String text) {
+        double max = 0.0;
+        Matcher m = DISTANCE.matcher(text);
+        while (m.find()) {
+            double v = toDouble(m.group(1));
+            if (v > max) max = v;
+        }
+        return max;
+    }
+
+    /** Converts Devanagari digits (०-९) to ASCII so "१० किमी" parses like "10 km". */
+    private static String normalizeDigits(String s) {
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= '\u0966' && c <= '\u096F') sb.append((char) ('0' + (c - '\u0966')));
+            else sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    private static double toDouble(String s) {
+        if (s == null) return 0.0;
+        try {
+            double v = Double.parseDouble(s.replace(",", "").trim());
+            return (Double.isNaN(v) || Double.isInfinite(v) || v < 0) ? 0.0 : v;
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+    }
 }
