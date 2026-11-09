@@ -7,6 +7,7 @@ import android.os.Looper;
 
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
+import com.ridepromax.R;
 
 import org.json.JSONObject;
 
@@ -19,20 +20,20 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Razorpay plan payments. The phone never sees the Razorpay secret and never decides the price or the plan:
- * the website server (admin/pay.php) creates the order, asks Razorpay if the payment is really complete, and only then
+ * the payment server (Cloudflare Worker, see cloudflare worker.js) creates the order, asks Razorpay if the payment is really complete, and only then
  * switches the plan on. If the app is closed in the middle of a payment, recover() asks the server to check the order again.
  */
 public final class Pay {
     private Pay() {}
 
-    /** The "?i=1" added below lets the app reach this page on free hosting that shows a browser check to other callers. */
-    public static final String ENDPOINT = "https://ridepro.site.je/admin/pay.php";
+    /** The payment server is a free Cloudflare Worker. Its address is set in res/values/config.xml (pay_api_url). */
+    private static String endpoint(Context c) { return c.getApplicationContext().getString(R.string.pay_api_url).trim(); }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     public static void createOrder(Context c, String planId, Fb.Cb<JSONObject> cb) {
         try {
-            call("order", new JSONObject().put("plan_id", planId), (j, err) -> {
+            call(c, "order", new JSONObject().put("plan_id", planId), (j, err) -> {
                 if (err == null && j != null) rememberOrder(c, j.optString("order_id"));
                 cb.done(j, err);
             });
@@ -41,7 +42,7 @@ public final class Pay {
 
     public static void verify(Context c, String orderId, String paymentId, String signature, Fb.Cb<JSONObject> cb) {
         try {
-            call("verify", new JSONObject().put("order_id", orderId).put("payment_id", paymentId).put("signature", signature), (j, err) -> {
+            call(c, "verify", new JSONObject().put("order_id", orderId).put("payment_id", paymentId).put("signature", signature), (j, err) -> {
                 if (err == null) forgetOrder(c);
                 cb.done(j, err);
             });
@@ -66,7 +67,7 @@ public final class Pay {
         final long ts = sp(c).getLong("ts", 0);
         if (order.isEmpty()) { cb.done(null, null); return; }
         try {
-            call("recover", new JSONObject().put("order_id", order), (j, err) -> {
+            call(c, "recover", new JSONObject().put("order_id", order), (j, err) -> {
                 if (err == null && j != null) {
                     boolean old = System.currentTimeMillis() - ts > 15 * 60 * 1000L;
                     if (j.optBoolean("activated") || j.optBoolean("found") || old) forgetOrder(c);
@@ -77,7 +78,9 @@ public final class Pay {
     }
 
     // ------------------------------------------------------------------ network
-    private static void call(String action, JSONObject body, Fb.Cb<JSONObject> cb) {
+    private static void call(Context ctx, String action, JSONObject body, Fb.Cb<JSONObject> cb) {
+        final String base = endpoint(ctx);
+        if (base.isEmpty()) { cb.done(null, "The payment server is not set up yet."); return; }
         FirebaseUser u = FirebaseAuth.getInstance().getCurrentUser();
         if (u == null) { cb.done(null, "Please log in."); return; }
         u.getIdToken(true).addOnCompleteListener(t -> {
@@ -91,7 +94,7 @@ public final class Pay {
                 String error = null;
                 try {
                     body.put("idt", token);
-                    HttpURLConnection h = (HttpURLConnection) new URL(ENDPOINT + "?i=1&a=" + action).openConnection();
+                    HttpURLConnection h = (HttpURLConnection) new URL(base + (base.contains("?") ? "&" : "?") + "a=" + action).openConnection();
                     h.setRequestMethod("POST");
                     h.setConnectTimeout(15000);
                     h.setReadTimeout(45000);
