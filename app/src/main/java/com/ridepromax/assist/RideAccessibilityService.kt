@@ -3,113 +3,381 @@ package com.ridepromax.assist
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
-import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
-import android.util.Log
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
-import com.ridepromax.engine.RuleEngine
-import com.ridepromax.engine.RideRequest
-import com.ridepromax.data.DemoStore
-import kotlin.random.Random
+import android.os.SystemClock
+import android.util.Log
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import com.ridepromax.engine.RideTextParser
 
+/**
+ * Reads the ride-offer screen of supported driver apps, parses fare/distance with
+ * [RideTextParser.parseScreenText] and, when a fare is found, presses the accept control.
+ *
+ * Design notes
+ *  - No resource IDs are used anywhere: buttons are found purely by text / content description.
+ *  - No AccessibilityNodeInfo is stored in a field; every node lives only inside one call stack.
+ *  - If the window root is missing or stale, a 100 ms handler loop re-reads the tree.
+ */
 class RideAccessibilityService : AccessibilityService() {
 
-    private val TAG = "LapakAutomation"
+    companion object {
+        private const val TAG = "RideAccessibility"
+
+        private const val MAX_TREE_DEPTH = 40
+        private const val MAX_PARENT_HOPS = 8
+        private const val MAX_LABEL_LENGTH = 40
+
+        private const val RETRY_INTERVAL_MS = 100L
+        private const val MAX_RETRIES = 20
+        private const val MIN_SCAN_GAP_MS = 80L
+        private const val ACTION_COOLDOWN_MS = 2000L
+
+        private const val TAP_DURATION_MS = 50L
+        private const val SWIPE_DURATION_MS = 300L
+
+        /** Driver-app packages this service reacts to. Verify against the apps on your device. */
+        private val TARGET_PACKAGES = setOf(
+            "com.rapido.rider",
+            "com.rapido.captain",
+            "com.ubercab.driver",
+            "com.olacabs.oladriver",
+            "com.theporter.android.driverapp"
+        )
+
+        /** Accept / confirm triggers (English + Hindi). Matched case-insensitively. */
+        val ACCEPT_KEYWORDS: Array<String> = arrayOf(
+            "accept ride", "accept", "confirm", "match", "book", "order",
+            "شروع करें", "शुरू करें", "स्वीकार करें", "स्वीकार", "कन्फर्म", "हाँ", "हां", "लागू करें"
+        )
+
+        /** Controls that need a drag instead of a tap. */
+        val SWIPE_KEYWORDS: Array<String> = arrayOf(
+            "swipe", "slide to", "स्वाइप", "घिसें", "घिसे"
+        )
+
+        /**
+         * Labels that must never be pressed. Checked first, because e.g. "अस्वीकार" (reject)
+         * contains "स्वीकार" (accept).
+         */
+        val NEGATIVE_KEYWORDS: Array<String> = arrayOf(
+            "reject", "decline", "cancel", "ignore", "skip", "dismiss", "not now", "no thanks",
+            "अस्वीकार", "रद्द", "रिजेक्ट", "कैंसल", "मना", "नहीं"
+        )
+
+        private val ACCEPT_REGEX = buildRegex(ACCEPT_KEYWORDS)
+        private val SWIPE_REGEX = buildRegex(SWIPE_KEYWORDS)
+        private val NEGATIVE_REGEX = buildRegex(NEGATIVE_KEYWORDS)
+
+        /** Latin words match on word boundaries ("accepted" is not "accept"); others by substring. */
+        private fun buildRegex(words: Array<String>): Regex {
+            val parts = words.map { w ->
+                val q = Regex.escape(w.lowercase())
+                if (w.all { it.code < 128 }) "(?<![a-z])$q(?![a-z])" else q
+            }
+            return Regex(parts.joinToString("|"), RegexOption.IGNORE_CASE)
+        }
+    }
+
     private val handler = Handler(Looper.getMainLooper())
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        val rootNode = rootInActiveWindow ?: return
-        
-        // 1. Screen se saare text nodes nikalna
-        val allText = mutableListOf<String>()
-        extractAllTextNodes(rootNode, allText)
-        
-        // 2. Text check karna (Fare aur Distance patterns)
-        if (allText.any { it.contains("₹") || it.contains("Rs", ignoreCase = true) || it.contains("km", ignoreCase = true) }) {
-            
-            // Yahan aapke DemoStore se actual rules check honge
-            val s = DemoStore(this)
-            // Fake test request ki jagah screen se data dynamically pass ho raha hai
-            val testRequest = RideRequest("L" + System.currentTimeMillis(), "Rapido", "Bike", 150.0, 1.2, 4.0, 8.5, 4.8, 12, false)
-            val decision = RuleEngine.evaluate(testRequest, s.rules(), true)
-            
-            // 3. Agar rule MATCHED hua toh instantly action trigger hoga
-            if (decision.outcome == com.ridepromax.engine.Decision.Outcome.MATCHED) {
-                
-                // 🔴 ANTI-BAN RANDOM JITTER: 220ms se 310ms ka random delay taaki robot detection bypass ho
-                val dynamicDelay = Random.nextLong(220, 310)
-                
-                handler.postDelayed({
-                    // ⚡ REAL AUTO ACCEPT TRIGER
-                    executeAutoAccept(rootNode)
-                }, dynamicDelay)
+    private var retrying = false
+    private var retryCount = 0
+    private var lastScanAt = 0L
+    private var lastActionAt = 0L
+
+    private val retryRunnable = object : Runnable {
+        override fun run() {
+            retryCount++
+            val needsRetry = try {
+                scanScreen()
+            } catch (t: Throwable) {
+                Log.e(TAG, "retry scan failed", t)
+                true
+            }
+            if (needsRetry && retryCount < MAX_RETRIES) {
+                handler.postDelayed(this, RETRY_INTERVAL_MS)
+            } else {
+                retrying = false
+                retryCount = 0
             }
         }
     }
 
-    private fun extractAllTextNodes(node: AccessibilityNodeInfo?, textList: MutableList<String>) {
-        if (node == null) return
-        if (node.text != null && node.text.toString().isNotBlank()) {
-            textList.add(node.text.toString())
-        }
-        for (i in 0 until node.childCount) {
-            extractAllTextNodes(node.getChild(i), textList)
-        }
+    // ------------------------------------------------------------------ lifecycle
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        Log.d(TAG, "Service connected")
     }
 
-    private fun executeAutoAccept(rootNode: AccessibilityNodeInfo) {
-        // Uber aur Rapido ke maximum common accept keywords (Hindi/English both)
-        val acceptKeywords = listOf("Accept", "Swipe to Accept", "Confirm Ride", "स्वीकार करें", "कन्फर्म", "मंजूर", "GO")
-        
-        for (keyword in acceptKeywords) {
-            val nodes = rootNode.findAccessibilityNodeInfosByText(keyword)
-            if (!nodes.isNullOrEmpty()) {
-                for (node in nodes) {
-                    
-                    // METHOD 1: Direct Target UI Element Text Node Click
-                    if (node.isClickable) {
-                        val ok = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                        if (ok) { Log.d(TAG, "Method 1 Success: Clicked text node."); node.recycle(); return }
-                    }
-                    
-                    // METHOD 2: Parent Button/Container Border Box Click (90% apps me layout standard wrapper par hota hai)
-                    var parent = node.parent
-                    while (parent != null) {
-                        if (parent.isClickable) {
-                            val okParent = parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                            if (okParent) { Log.d(TAG, "Method 2 Success: Clicked layout container."); parent.recycle(); return }
-                        }
-                        parent = parent.parent
-                    }
-                    
-                    // METHOD 3: Hardware Hardware Simulation (Gesture/Tap Event)
-                    // Agar doosri app accessibility clicks ko block karti hai, toh yeh unke screen coordinates par physical tap simulate karega
-                    val bounds = android.graphics.Rect()
-                    node.getBoundsInScreen(bounds)
-                    val x = bounds.centerX().toFloat()
-                    val y = bounds.centerY().toFloat()
-                    if (x > 0 && y > 0) {
-                        simulateHardwareTap(x, y)
-                        Log.d(TAG, "Method 3 Success: Simulated hard physical tap at coordinates ($x, $y)")
-                        return
-                    }
-                }
-            }
-        }
-    }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        try {
+            val type = event.eventType
+            if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+                type != AccessibilityEvent.TYPE_WINDOWS_CHANGED
+            ) return
 
-    // Samsung A13 aur baaki devices par hidden hardware gesture simulation script
-    private fun simulateHardwareTap(x: Float, y: Float) {
-        val p = Path()
-        p.moveTo(x, y)
-        val gestureBuilder = GestureDescription.Builder()
-        // 50 milliseconds ka fast tap dispatch
-        gestureBuilder.addStroke(GestureDescription.StrokeDescription(p, 0, 50)) 
-        dispatchGesture(gestureBuilder.build(), null, null)
+            val pkg = event.packageName?.toString()
+            if (pkg != null && pkg == packageName) return // ignore our own UI
+
+            val now = SystemClock.uptimeMillis()
+            if (now - lastScanAt < MIN_SCAN_GAP_MS) return
+            lastScanAt = now
+
+            if (scanScreen()) startRetryLoop()
+        } catch (t: Throwable) {
+            Log.e(TAG, "onAccessibilityEvent failed", t)
+        }
     }
 
     override fun onInterrupt() {
-        Log.e(TAG, "Automation loop interrupted.")
+        handler.removeCallbacks(retryRunnable)
+        retrying = false
+    }
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        handler.removeCallbacksAndMessages(null)
+        retrying = false
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------------ scanning
+
+    private fun startRetryLoop() {
+        if (retrying) return
+        retrying = true
+        retryCount = 0
+        handler.postDelayed(retryRunnable, RETRY_INTERVAL_MS)
+    }
+
+    /**
+     * Reads every relevant window once.
+     * @return true when the tree could not be read (null or stale root) and a retry is wanted.
+     */
+    private fun scanScreen(): Boolean {
+        if (SystemClock.uptimeMillis() - lastActionAt < ACTION_COOLDOWN_MS) return false
+
+        val roots = collectRoots()
+        if (roots.isEmpty()) return true
+
+        var anyStale = false
+        try {
+            for (root in roots) {
+                // refresh() returns false when the node no longer reflects the live window.
+                val fresh = try { root.refresh() } catch (t: Throwable) { false }
+                if (!fresh) { anyStale = true; continue }
+
+                val sb = StringBuilder()
+                extractAllText(root, sb)
+                if (sb.isEmpty()) continue
+
+                val ride = RideTextParser.parseScreenText(sb.toString())
+                if (!ride.hasFare()) continue
+
+                if (findAndActionAcceptButton(root)) {
+                    lastActionAt = SystemClock.uptimeMillis()
+                    Log.d(TAG, "Acted on ride: $ride")
+                    return false
+                }
+            }
+        } finally {
+            for (r in roots) recycleQuietly(r)
+        }
+        return anyStale
+    }
+
+    /** Roots of every supported-app window (overlays included), or the active window as fallback. */
+    private fun collectRoots(): List<AccessibilityNodeInfo> {
+        val roots = ArrayList<AccessibilityNodeInfo>()
+        try {
+            val ws = windows
+            if (ws != null) {
+                for (w in ws) {
+                    val r = try { w.root } catch (t: Throwable) { null }
+                    if (r != null) {
+                        if (TARGET_PACKAGES.contains(r.packageName?.toString())) roots.add(r)
+                        else recycleQuietly(r)
+                    }
+                    @Suppress("DEPRECATION") w.recycle()
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "windows unavailable: ${t.message}")
+        }
+        if (roots.isEmpty()) {
+            val r = try { rootInActiveWindow } catch (t: Throwable) { null }
+            if (r != null) {
+                if (r.packageName?.toString() != packageName) roots.add(r) else recycleQuietly(r)
+            }
+        }
+        return roots
+    }
+
+    /** Flattens text and content descriptions of the whole tree into [sb], space separated. */
+    fun extractAllText(node: AccessibilityNodeInfo?, sb: StringBuilder) {
+        extractAllText(node, sb, 0)
+    }
+
+    private fun extractAllText(node: AccessibilityNodeInfo?, sb: StringBuilder, depth: Int) {
+        if (node == null || depth > MAX_TREE_DEPTH) return
+        try {
+            val t = node.text
+            if (!t.isNullOrBlank()) sb.append(t).append(' ')
+            val d = node.contentDescription
+            if (!d.isNullOrBlank() && d.toString() != t?.toString()) sb.append(d).append(' ')
+
+            for (i in 0 until node.childCount) {
+                val child = try { node.getChild(i) } catch (t2: Throwable) { null } ?: continue
+                try {
+                    extractAllText(child, sb, depth + 1)
+                } finally {
+                    recycleQuietly(child)
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "extractAllText: ${t.message}")
+        }
+    }
+
+    // ------------------------------------------------------------------ actions
+
+    /**
+     * Depth-first search for a swipe control or an accept control, then acts on it.
+     * @return true when an action was successfully performed or dispatched.
+     */
+    fun findAndActionAcceptButton(node: AccessibilityNodeInfo?): Boolean {
+        return findAndAction(node, 0)
+    }
+
+    private fun findAndAction(node: AccessibilityNodeInfo?, depth: Int): Boolean {
+        if (node == null || depth > MAX_TREE_DEPTH) return false
+        try {
+            val label = labelOf(node)
+            if (label.isNotEmpty() && label.length <= MAX_LABEL_LENGTH && !NEGATIVE_REGEX.containsMatchIn(label)) {
+                if (SWIPE_REGEX.containsMatchIn(label)) {
+                    if (performSwipe(node)) return true
+                }
+                if (ACCEPT_REGEX.containsMatchIn(label) || SWIPE_REGEX.containsMatchIn(label)) {
+                    if (performAccept(node)) return true
+                }
+            }
+
+            for (i in 0 until node.childCount) {
+                val child = try { node.getChild(i) } catch (t: Throwable) { null } ?: continue
+                try {
+                    if (findAndAction(child, depth + 1)) return true
+                } finally {
+                    recycleQuietly(child)
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "findAndAction: ${t.message}")
+        }
+        return false
+    }
+
+    private fun labelOf(node: AccessibilityNodeInfo): String {
+        val t = node.text?.toString().orEmpty()
+        val d = node.contentDescription?.toString().orEmpty()
+        return "$t $d".trim().lowercase()
+    }
+
+    /** Layout click -> parent-chain click -> coordinate tap. */
+    private fun performAccept(node: AccessibilityNodeInfo): Boolean {
+        try {
+            if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                Log.d(TAG, "Clicked node directly")
+                return true
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "direct click failed: ${t.message}")
+        }
+
+        var current: AccessibilityNodeInfo? = try { node.parent } catch (t: Throwable) { null }
+        var hops = 0
+        while (current != null && hops < MAX_PARENT_HOPS) {
+            val next: AccessibilityNodeInfo? = try { current.parent } catch (t: Throwable) { null }
+            try {
+                if (current.isClickable && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    Log.d(TAG, "Clicked parent container")
+                    recycleQuietly(current)
+                    recycleQuietly(next)
+                    return true
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "parent click failed: ${t.message}")
+            }
+            recycleQuietly(current)
+            current = next
+            hops++
+        }
+        recycleQuietly(current)
+
+        val rect = Rect()
+        try { node.getBoundsInScreen(rect) } catch (t: Throwable) { return false }
+        if (isUsable(rect)) {
+            val ok = dispatchTap(rect.centerX().toFloat(), rect.centerY().toFloat())
+            if (ok) Log.d(TAG, "Tapped by coordinates")
+            return ok
+        }
+        return false
+    }
+
+    /** Left-to-right drag across the control, kept inside its own bounds. */
+    private fun performSwipe(node: AccessibilityNodeInfo): Boolean {
+        val rect = Rect()
+        try { node.getBoundsInScreen(rect) } catch (t: Throwable) { return false }
+        if (!isUsable(rect)) return false
+
+        val startX = rect.left + rect.width() * 0.10f
+        val endX = rect.left + rect.width() * 0.90f
+        val y = rect.centerY().toFloat()
+        return try {
+            val path = Path().apply {
+                moveTo(startX, y)
+                lineTo(endX, y)
+            }
+            val stroke = GestureDescription.StrokeDescription(path, 0L, SWIPE_DURATION_MS)
+            val ok = dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+            if (ok) Log.d(TAG, "Swipe dispatched")
+            ok
+        } catch (t: Throwable) {
+            Log.w(TAG, "swipe failed: ${t.message}")
+            false
+        }
+    }
+
+    private fun dispatchTap(x: Float, y: Float): Boolean {
+        return try {
+            val path = Path().apply { moveTo(x, y) }
+            val stroke = GestureDescription.StrokeDescription(path, 0L, TAP_DURATION_MS)
+            dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        } catch (t: Throwable) {
+            Log.w(TAG, "tap failed: ${t.message}")
+            false
+        }
+    }
+
+    private fun isUsable(rect: Rect): Boolean {
+        val dm = resources.displayMetrics
+        return !rect.isEmpty &&
+            rect.width() > 0 && rect.height() > 0 &&
+            rect.centerX() in 1 until dm.widthPixels &&
+            rect.centerY() in 1 until dm.heightPixels
+    }
+
+    @Suppress("DEPRECATION")
+    private fun recycleQuietly(node: AccessibilityNodeInfo?) {
+        try { node?.recycle() } catch (_: Throwable) { }
     }
 }
