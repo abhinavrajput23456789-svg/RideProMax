@@ -8,6 +8,7 @@ import android.widget.TextView;
 
 import com.ridepromax.R;
 import com.ridepromax.data.Fb;
+import com.ridepromax.data.Pay;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -72,6 +73,14 @@ final class ServerScreens {
     static void checkout(ScreenActivity a, LinearLayout root) {
         Context c = a;
         String pid = a.store.pendingPlanId();
+        if (Pay.hasPendingOrder(c)) {
+            LinearLayout w = Ui.card(c, root);
+            w.addView(Ui.text(c, "Did you just pay?", 16, R.color.yellow, true));
+            w.addView(Ui.body(c, "If money was deducted but your plan is not on, press the button. We ask the payment server to check it."), Ui.lp(c, 6));
+            TextView wm = Ui.text(c, "", 13, R.color.text_dim, false);
+            w.addView(wm, Ui.lp(c, 6));
+            w.addView(Ui.secondary(c, "Check my payment", () -> checkLastPayment(a, wm)), Ui.lp(c, 8));
+        }
         if (pid.isEmpty()) {
             Ui.card(c, root).addView(Ui.body(c, "Choose a plan first."));
             Ui.add(root, Ui.primary(c, "See plans", () -> a.reset(39)), 14);
@@ -82,28 +91,97 @@ final class ServerScreens {
         LinearLayout k = Ui.card(c, root);
         k.addView(Ui.text(c, a.store.pendingPlanName(), 20, R.color.text, true));
         k.addView(Ui.text(c, money(a.store.pendingPlanPrice()), 18, R.color.yellow, true), Ui.lp(c, 4));
-        k.addView(Ui.body(c, info.isEmpty() ? "Pay the plan amount as told by support, then send your request below. Your plan is switched on after the payment is checked." : info), Ui.lp(c, 10));
-        EditText note = Ui.field(c, k, "Payment reference (UTR / transaction id)", "Enter after you pay", InputType.TYPE_CLASS_TEXT, "");
+        k.addView(Ui.body(c, "Pay safely with Razorpay: UPI, cards, net banking or wallets. Your plan starts as soon as the payment is confirmed. The price is checked by our server, not by your phone."), Ui.lp(c, 10));
+        if (!info.isEmpty()) k.addView(Ui.dim(c, info), Ui.lp(c, 8));
         TextView msg = Ui.text(c, "", 13, R.color.red, false);
         k.addView(msg, Ui.lp(c, 8));
-        Ui.add(root, Ui.primary(c, "I have paid, send request", () -> {
-            String n = note.getText().toString().trim();
-            if (n.length() < 4) { msg.setText("Enter the payment reference."); return; }
-            msg.setTextColor(Ui.col(c, R.color.text_dim));
-            msg.setText("Sending...");
-            Fb.requestPlan(pid, a.store.pendingPlanName(), a.store.pendingPlanPrice(), n, (ok, err) -> {
-                if (gone(a)) return;
-                if (err != null) { msg.setTextColor(Ui.col(c, R.color.red)); msg.setText(err); return; }
-                a.store.setPendingPlan("", "", 0);
-                Ui.toast(c, "Request sent. Your plan starts after it is approved.");
-                a.reset(40);
-            });
+        final boolean[] busy = {false};
+        Ui.add(root, Ui.primary(c, "Pay " + money(a.store.pendingPlanPrice()), () -> {
+            if (busy[0]) return;
+            busy[0] = true;
+            startPay(a, pid, msg, busy);
         }), 14);
+    }
+
+    private static void say(Context c, TextView msg, String s, boolean bad) {
+        msg.setTextColor(Ui.col(c, bad ? R.color.red : R.color.text_dim));
+        msg.setText(s);
+    }
+
+    private static void startPay(ScreenActivity a, String pid, TextView msg, boolean[] busy) {
+        Context c = a;
+        say(c, msg, "Starting payment...", false);
+        Pay.createOrder(c, pid, (o, err) -> {
+            if (gone(a)) return;
+            if (err != null || o == null) { busy[0] = false; say(c, msg, err == null ? "Something went wrong. Please try again." : err, true); return; }
+            a.payResult = new ScreenActivity.PayResult() {
+                @Override public void ok(String paymentId, String orderId, String signature) {
+                    if (gone(a)) return;
+                    say(c, msg, "Payment done. Confirming it, please wait...", false);
+                    Pay.verify(c, orderId, paymentId, signature, (r, e) -> {
+                        if (gone(a)) return;
+                        busy[0] = false;
+                        if (e != null || r == null) { say(c, msg, e == null ? "Please try again." : e, true); return; }
+                        finishPaid(a, r.optString("message"));
+                    });
+                }
+                @Override public void fail(int code, String description) {
+                    if (gone(a)) return;
+                    busy[0] = false;
+                    Pay.forgetOrder(c);
+                    say(c, msg, code == 2 ? "Payment cancelled. Nothing was charged." : "Payment failed. If money was deducted, your bank returns it automatically.", true);
+                }
+            };
+            try {
+                com.razorpay.Checkout co = new com.razorpay.Checkout();
+                co.setKeyID(o.getString("key_id"));
+                JSONObject opt = new JSONObject();
+                opt.put("name", "Ride Pro");
+                opt.put("description", o.optString("plan_name") + ("test".equals(o.optString("mode")) ? " (TEST MODE)" : ""));
+                opt.put("order_id", o.getString("order_id"));
+                opt.put("currency", "INR");
+                opt.put("amount", o.getLong("amount"));
+                opt.put("theme", new JSONObject().put("color", "#FFC400"));
+                JSONObject pre = new JSONObject();
+                if (!a.store.email().isEmpty()) pre.put("email", a.store.email());
+                if (!a.store.mobile().isEmpty()) pre.put("contact", a.store.mobile());
+                opt.put("prefill", pre);
+                co.open(a, opt);
+            } catch (Exception ex) {
+                busy[0] = false;
+                say(c, msg, "Could not open the payment screen. Please try again.", true);
+            }
+        });
+    }
+
+    /** The server confirmed the payment: load the new plan, then show the success screen. */
+    private static void finishPaid(ScreenActivity a, String message) {
+        a.store.setPendingPlan("", "", 0);
+        Fb.refreshPlan(a, (v, e) -> {
+            if (gone(a)) return;
+            if (message != null && !message.isEmpty()) Ui.toast(a, message);
+            a.reset(52);
+        });
+    }
+
+    private static void checkLastPayment(ScreenActivity a, TextView msg) {
+        Context c = a;
+        say(c, msg, "Checking...", false);
+        Pay.recover(c, (r, e) -> {
+            if (gone(a)) return;
+            if (e != null) { say(c, msg, e, true); return; }
+            if (r != null && r.optBoolean("activated")) { finishPaid(a, r.optString("message")); return; }
+            say(c, msg, r == null ? "Nothing to check." : r.optString("message", "No completed payment found."), false);
+        });
     }
 
     // ------------------------------------------------------------------ my subscription (screen 40)
     static void subscription(ScreenActivity a, LinearLayout root) {
         Context c = a;
+        if (Pay.hasPendingOrder(c)) Pay.recover(c, (r, e) -> {
+            if (gone(a) || r == null || !r.optBoolean("activated")) return;
+            Fb.refreshPlan(c, (v, er) -> { if (!gone(a)) a.render(); });
+        });
         LinearLayout k = Ui.card(c, root);
         k.addView(Ui.text(c, "Current plan", 14, R.color.text_dim, false));
         if (a.store.planActive()) {
