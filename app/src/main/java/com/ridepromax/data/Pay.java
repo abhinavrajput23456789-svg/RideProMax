@@ -104,7 +104,7 @@ public final class Pay {
                     h.disconnect();
                     JSONObject j = null;
                     try { j = new JSONObject(txt); } catch (Exception ignored) { }
-                    if (j == null) error = "The payment server is busy. Please try again in a minute.";
+                    if (j == null) error = "The payment server is busy. Please try again in a minute. (code " + code + ")";
                     else if (!j.optBoolean("ok")) error = j.optString("error", "Something went wrong. Please try again.");
                     if (j != null) j.put("http", code);
                     res = j;
