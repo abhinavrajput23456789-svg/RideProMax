@@ -148,6 +148,16 @@ final class ScreensMain {
         EditText mail = Ui.field(c, form, "Email", "Choose from this phone", InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, "");
         emailRow(a, form, mail);
         EditText ref = Ui.field(c, form, "Referral code (optional)", "If you have one", InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS, "");
+        // a friend's invite link copies the code; fill it in once the screen is in front (Android only lets the visible app read the clipboard)
+        ref.postDelayed(() -> {
+            try {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm == null || !cm.hasPrimaryClip() || cm.getPrimaryClip() == null || cm.getPrimaryClip().getItemCount() == 0) return;
+                CharSequence t = cm.getPrimaryClip().getItemAt(0).getText();
+                String code = t == null ? "" : t.toString().trim().toUpperCase(java.util.Locale.ROOT);
+                if (ref.getText().length() == 0 && code.matches("RP[A-Z2-9]{6}")) ref.setText(code);
+            } catch (Exception ignored) { }
+        }, 700);
         TextView msg = Ui.text(c, "", 13, R.color.red, false);
         form.addView(msg, Ui.lp(c, 10));
         Ui.add(form, Ui.primary(c, "Create account", () -> {
@@ -444,16 +454,13 @@ final class ScreensMain {
         double reward = rf == null ? 0 : rf.optDouble("reward_amount", 0);
         String base = rf == null ? "" : rf.optString("link_base", "");
         String code = s.myCode();
-        String link = base.isEmpty() ? "" : base.contains("{code}") ? base.replace("{code}", code) : base + code;
+        String link = InviteShare.link(base, code);
         LinearLayout k = Ui.card(c, root);
         k.addView(Ui.dim(c, "Your referral code"));
         k.addView(Ui.text(c, code, 28, R.color.yellow, true), Ui.lp(c, 4));
         k.addView(Ui.dim(c, "When a friend you refer gets " + need + " matched rides, you earn " + ServerScreens.money(reward) + "."), Ui.lp(c, 8));
-        String msgText = "Join RidePro with my code " + code + (link.isEmpty() ? "" : "\n" + link);
-        k.addView(Ui.primary(c, "Share", () -> {
-            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, msgText);
-            a.startActivity(android.content.Intent.createChooser(i, "Share"));
-        }), Ui.lp(c, 12));
+        k.addView(Ui.dim(c, link), Ui.lp(c, 6));
+        k.addView(Ui.primary(c, "Share invite (image + link)", () -> InviteShare.share(a, code, base)), Ui.lp(c, 12));
         k.addView(Ui.secondary(c, "Copy code", () -> {
             android.content.ClipboardManager cm = (android.content.ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("code", code));
