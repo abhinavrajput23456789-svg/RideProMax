@@ -5,5 +5,5 @@
     <string name="api_base_url" translatable="false"></string>
     <!-- Payment server address (your free Cloudflare Worker), HTTPS only. Example: https://ridepro-pay.yourname.workers.dev
          Leave empty and the checkout says "payment server is not set up yet". -->
-    <string name="pay_api_url" translatable="false"></string>
+    <string name="pay_api_url" translatable="false">https://ridepro-pay.rstbattle.workers.dev</string>
 </resources>
