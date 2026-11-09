@@ -55,11 +55,29 @@ public final class Fb {
         } catch (Exception e) { return "ridepro" + mobile; }
     }
 
+    /**
+     * One id per PHONE. It is made from the phone's Android ID, which stays the same when the app is deleted and installed again
+     * (it changes only on a factory reset or when the APK is signed with a different key), so a deleted app cannot register a second account.
+     * If Android gives no ID, a random id kept in the app is used as before.
+     */
     private static String installId(Context c) {
+        try {
+            String aid = android.provider.Settings.Secure.getString(c.getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
+            if (aid != null && aid.length() >= 8 && !"9774d56d682e549c".equals(aid)) return "d" + sha256("ridepro:device:v2:" + aid).substring(0, 40);
+        } catch (Exception ignored) { }
         android.content.SharedPreferences sp = c.getSharedPreferences("ridepro_install", Context.MODE_PRIVATE);
         String id = sp.getString("id", null);
         if (id == null) { id = java.util.UUID.randomUUID().toString(); sp.edit().putString("id", id).apply(); }
         return id;
+    }
+
+    private static String sha256(String s) {
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : h) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) { return java.util.UUID.nameUUIDFromBytes(s.getBytes()).toString().replace("-", "") + "0000000000000000000000000000000000000000"; }
     }
 
     private static String mobileHint(String m) {
