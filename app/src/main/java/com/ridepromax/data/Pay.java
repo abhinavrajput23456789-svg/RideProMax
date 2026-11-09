@@ -78,12 +78,33 @@ public final class Pay {
     }
 
     // ------------------------------------------------------------------ network
-    private static void call(Context ctx, String action, JSONObject body, Fb.Cb<JSONObject> cb) {
+    private static long lastWarm = 0;
+
+    /** Wakes the payment server while the rider is still looking at the checkout page, so "Pay" answers faster. */
+    public static void warmUp(Context ctx) {
+        final String base = endpoint(ctx);
+        long now = System.currentTimeMillis();
+        if (base.isEmpty() || now - lastWarm < 60000) return;
+        lastWarm = now;
+        new Thread(() -> {
+            try {
+                HttpURLConnection h = (HttpURLConnection) new URL(base + (base.contains("?") ? "&" : "?") + "warm=1").openConnection();
+                h.setConnectTimeout(8000);
+                h.setReadTimeout(8000);
+                h.getResponseCode();
+                h.disconnect();
+            } catch (Exception ignored) { }
+        }).start();
+    }
+
+    private static void call(Context ctx, String action, JSONObject body, Fb.Cb<JSONObject> cb) { call(ctx, action, body, cb, false); }
+
+    private static void call(Context ctx, String action, JSONObject body, Fb.Cb<JSONObject> cb, boolean force) {
         final String base = endpoint(ctx);
         if (base.isEmpty()) { cb.done(null, "The payment server is not set up yet."); return; }
         FirebaseUser u = FirebaseAuth.getInstance().getCurrentUser();
         if (u == null) { cb.done(null, "Please log in."); return; }
-        u.getIdToken(true).addOnCompleteListener(t -> {
+        u.getIdToken(force).addOnCompleteListener(t -> {
             if (!t.isSuccessful() || t.getResult() == null || t.getResult().getToken() == null) {
                 cb.done(null, "No internet connection. Please try again.");
                 return;
@@ -96,12 +117,13 @@ public final class Pay {
                     body.put("idt", token);
                     HttpURLConnection h = (HttpURLConnection) new URL(base + (base.contains("?") ? "&" : "?") + "a=" + action).openConnection();
                     h.setRequestMethod("POST");
-                    h.setConnectTimeout(15000);
+                    h.setConnectTimeout(10000);
                     h.setReadTimeout(45000);
                     h.setDoOutput(true);
                     h.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                     try (OutputStream os = h.getOutputStream()) { os.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
                     int code = h.getResponseCode();
+                    if (code == 401 && !force) { h.disconnect(); MAIN.post(() -> call(ctx, action, body, cb, true)); return; }
                     InputStream is = code >= 400 ? h.getErrorStream() : h.getInputStream();
                     String txt = is == null ? "" : read(is);
                     h.disconnect();
