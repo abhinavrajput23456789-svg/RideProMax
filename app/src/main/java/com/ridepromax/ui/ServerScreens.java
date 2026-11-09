@@ -2,6 +2,8 @@ package com.ridepromax.ui;
 
 import android.content.Context;
 import android.text.InputType;
+import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -86,21 +88,69 @@ final class ServerScreens {
             Ui.add(root, Ui.primary(c, "See plans", () -> a.reset(39)), 14);
             return;
         }
+        Pay.warmUp(c);
         JSONObject cfg = a.store.config();
         String info = cfg.optString("payment_info", "");
+        final String label = "Pay " + money(a.store.pendingPlanPrice());
+
+        // what the rider is buying
         LinearLayout k = Ui.card(c, root);
-        k.addView(Ui.text(c, a.store.pendingPlanName(), 20, R.color.text, true));
-        k.addView(Ui.text(c, money(a.store.pendingPlanPrice()), 18, R.color.yellow, true), Ui.lp(c, 4));
-        k.addView(Ui.body(c, "Pay safely with Razorpay: UPI, cards, net banking or wallets. Your plan starts as soon as the payment is confirmed. The price is checked by our server, not by your phone."), Ui.lp(c, 10));
-        if (!info.isEmpty()) k.addView(Ui.dim(c, info), Ui.lp(c, 8));
+        k.addView(Ui.text(c, "You are buying", 13, R.color.text_dim, false));
+        k.addView(Ui.text(c, a.store.pendingPlanName(), 22, R.color.text, true), Ui.lp(c, 2));
+        k.addView(Ui.text(c, money(a.store.pendingPlanPrice()), 34, R.color.yellow, true), Ui.lp(c, 6));
+        final TextView valid = Ui.dim(c, "");
+        k.addView(valid, Ui.lp(c, 2));
+        final LinearLayout feat = new LinearLayout(c);
+        feat.setOrientation(LinearLayout.VERTICAL);
+        k.addView(feat, Ui.lp(c, 6));
+        Fb.plans((arr, err) -> {                       // validity + features of this plan (quietly skipped if it cannot load)
+            if (gone(a) || err != null || arr == null) return;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject p = arr.optJSONObject(i);
+                if (p == null || !pid.equals(p.optString("id"))) continue;
+                int days = p.optInt("duration_days", 0);
+                if (days > 0) valid.setText("Valid for " + days + (days == 1 ? " day" : " days"));
+                JSONArray fs = p.optJSONArray("features");
+                for (int j = 0; fs != null && j < fs.length(); j++) feat.addView(iconRow(c, R.drawable.ic_check, R.color.green, fs.optString(j)), Ui.lp(c, 6));
+                return;
+            }
+        });
+
+        // why it is safe
+        LinearLayout s = Ui.card(c, root);
+        s.addView(iconRow(c, R.drawable.ic_shield, R.color.blue, "Secure payment by Razorpay: UPI, cards, net banking, wallets"));
+        s.addView(iconRow(c, R.drawable.ic_lock, R.color.blue, "The price is checked by our server, not by your phone"), Ui.lp(c, 8));
+        s.addView(iconRow(c, R.drawable.ic_check, R.color.green, "Plan starts the moment the payment is confirmed, even if you close the app"), Ui.lp(c, 8));
+        if (!info.isEmpty()) s.addView(Ui.dim(c, info), Ui.lp(c, 10));
+
         TextView msg = Ui.text(c, "", 13, R.color.red, false);
-        k.addView(msg, Ui.lp(c, 8));
+        root.addView(msg, Ui.lp(c, 10));
         final boolean[] busy = {false};
-        Ui.add(root, Ui.primary(c, "Pay " + money(a.store.pendingPlanPrice()), () -> {
+        final Button[] btn = new Button[1];
+        btn[0] = Ui.primary(c, label, () -> {
             if (busy[0]) return;
             busy[0] = true;
-            startPay(a, pid, msg, busy);
-        }), 14);
+            setPay(btn[0], true, label);
+            startPay(a, pid, msg, busy, btn[0], label);
+        });
+        Ui.add(root, btn[0], 8);
+    }
+
+    private static LinearLayout iconRow(Context c, int iconRes, int colorRes, String text) {
+        LinearLayout r = new LinearLayout(c);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        r.addView(Ui.icon(c, iconRes, 20, colorRes));
+        TextView t = Ui.text(c, text, 14, R.color.text, false);
+        t.setPadding(Ui.dp(c, 12), 0, 0, 0);
+        r.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return r;
+    }
+
+    private static void setPay(Button b, boolean busy, String label) {
+        b.setEnabled(!busy);
+        b.setAlpha(busy ? 0.6f : 1f);
+        b.setText(busy ? "Please wait..." : label);
     }
 
     private static void say(Context c, TextView msg, String s, boolean bad) {
@@ -108,26 +158,26 @@ final class ServerScreens {
         msg.setText(s);
     }
 
-    private static void startPay(ScreenActivity a, String pid, TextView msg, boolean[] busy) {
+    private static void startPay(ScreenActivity a, String pid, TextView msg, boolean[] busy, Button btn, String label) {
         Context c = a;
         say(c, msg, "Starting payment...", false);
         Pay.createOrder(c, pid, (o, err) -> {
             if (gone(a)) return;
-            if (err != null || o == null) { busy[0] = false; say(c, msg, err == null ? "Something went wrong. Please try again." : err, true); return; }
+            if (err != null || o == null) { busy[0] = false; setPay(btn, false, label); say(c, msg, err == null ? "Something went wrong. Please try again." : err, true); return; }
             a.payResult = new ScreenActivity.PayResult() {
                 @Override public void ok(String paymentId, String orderId, String signature) {
                     if (gone(a)) return;
                     say(c, msg, "Payment done. Confirming it, please wait...", false);
                     Pay.verify(c, orderId, paymentId, signature, (r, e) -> {
                         if (gone(a)) return;
-                        busy[0] = false;
+                        busy[0] = false; setPay(btn, false, label);
                         if (e != null || r == null) { say(c, msg, e == null ? "Please try again." : e, true); return; }
                         finishPaid(a, r.optString("message"));
                     });
                 }
                 @Override public void fail(int code, String description) {
                     if (gone(a)) return;
-                    busy[0] = false;
+                    busy[0] = false; setPay(btn, false, label);
                     Pay.forgetOrder(c);
                     say(c, msg, code == 2 ? "Payment cancelled. Nothing was charged." : "Payment failed. If money was deducted, your bank returns it automatically.", true);
                 }
@@ -148,7 +198,7 @@ final class ServerScreens {
                 opt.put("prefill", pre);
                 co.open(a, opt);
             } catch (Exception ex) {
-                busy[0] = false;
+                busy[0] = false; setPay(btn, false, label);
                 say(c, msg, "Could not open the payment screen. Please try again.", true);
             }
         });
