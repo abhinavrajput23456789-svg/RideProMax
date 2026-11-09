@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Read-only. Limited to the two supported driver apps. No gestures, no actions, no key events. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault"
+    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"
-    android:canPerformGestures="false"
-    android:notificationTimeout="200"
-    android:packageNames="com.rapido.rider,com.ubercab.driver"
+    android:canPerformGestures="true"
+    android:notificationTimeout="50"
+    android:packageNames="com.rapido.rider,com.rapido.captain,com.ubercab.driver,com.olacabs.oladriver,com.theporter.android.driverapp"
     android:description="@string/accessibility_description" />
