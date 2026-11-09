@@ -66,13 +66,12 @@ final class ScreensD {
                 break;
             }
             case 36: {
-                String msg = "Try RidePro — Ride Smarter. Earn More. Use my referral code " + s.myCode() + " when you sign up.";
+                org.json.JSONObject rf = s.config().optJSONObject("referral");
+                final String base = rf == null ? "" : rf.optString("link_base", "");
+                String msg = "Try RidePro — Ride Smarter. Earn More. Use my referral code " + s.myCode() + " when you sign up.\n" + InviteShare.link(base, s.myCode());
                 LinearLayout k = Ui.card(c, root);
                 k.addView(Ui.body(c, msg));
-                Ui.add(root, Ui.primary(c, "Share via…", () -> {
-                    Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, msg);
-                    c.startActivity(Intent.createChooser(i, "Share invite"));
-                }), 14);
+                Ui.add(root, Ui.primary(c, "Share via…", () -> InviteShare.share(a, s.myCode(), base)), 14);
                 break;
             }
             case 37:
