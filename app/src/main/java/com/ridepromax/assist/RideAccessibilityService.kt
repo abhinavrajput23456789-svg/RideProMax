@@ -17,7 +17,69 @@ import com.ridepromax.engine.RideRequest
 import com.ridepromax.engine.RideTextParser
 import com.ridepromax.engine.RuleEngine
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.ArrayDeque
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+/**
+ * In-memory ring buffer of recent service events, shown on the Home screen.
+ * Holds only short strings (never AccessibilityNodeInfo), capped at 60 lines.
+ * Java calls it as com.ridepromax.assist.LiveLog.add / snapshot / clear / version.
+ */
+object LiveLog {
+    private const val MAX_LINES = 60
+    private val lines = ArrayDeque<String>()
+    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
+    private var lastMsg: String? = null
+    private var repeat = 0
+
+    @Volatile
+    private var ver = 0L
+
+    /** Adds a line; an identical message repeated back to back is collapsed into "(xN)". */
+    @JvmStatic
+    @Synchronized
+    fun add(msg: String?) {
+        if (msg == null) return
+        val stamp = timeFormat.format(Date())
+        if (msg == lastMsg && lines.isNotEmpty()) {
+            repeat++
+            lines.pollLast()
+            lines.addLast("$stamp  $msg  (x${repeat + 1})")
+        } else {
+            lastMsg = msg
+            repeat = 0
+            lines.addLast("$stamp  $msg")
+            while (lines.size > MAX_LINES) lines.pollFirst()
+        }
+        ver++
+    }
+
+    @JvmStatic
+    @Synchronized
+    fun clear() {
+        lines.clear()
+        lastMsg = null
+        repeat = 0
+        ver++
+    }
+
+    @JvmStatic
+    fun version(): Long = ver
+
+    /** Newest line first. */
+    @JvmStatic
+    @Synchronized
+    fun snapshot(): String {
+        if (lines.isEmpty()) return "No activity yet. Open a ride offer in the driver app."
+        val sb = StringBuilder()
+        val it = lines.descendingIterator()
+        while (it.hasNext()) sb.append(it.next()).append('\n')
+        return sb.toString().trim()
+    }
+}
 
 /**
  * Reads the ride-offer screen of supported driver apps, parses fare/distance with
