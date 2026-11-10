@@ -287,12 +287,43 @@ final class ScreensMain {
         Ui.kv(c, st, "Matched your rules", String.valueOf(matched));
         Ui.kv(c, st, "Rules", s.rules().summary());
 
+        addLiveLog(a, root);
+
         Ui.menuRow(c, root, R.drawable.ic_rules, "Edit my rules", () -> a.reset(14));
         Ui.menuRow(c, root, R.drawable.ic_history, "Ride history", () -> a.go(25));
         Ui.menuRow(c, root, R.drawable.ic_gift, "Refer and earn", () -> a.reset(34));
 
         if (s.guidePending()) new Handler(Looper.getMainLooper()).post(() -> { if (!a.isFinishing()) GuideOverlay.show(a); });
         else new Handler(Looper.getMainLooper()).post(() -> { if (!a.isFinishing()) PermissionPopup.refresh(a); });
+    }
+
+
+    /** Live service log on Home. Refreshes twice a second while visible; tap it to clear. */
+    private static void addLiveLog(ScreenActivity a, LinearLayout root) {
+        Context c = a;
+        LinearLayout card = Ui.card(c, root);
+        card.addView(Ui.text(c, "Live log", 15, R.color.text, true));
+        card.addView(Ui.dim(c, "Newest first. Tap to clear."), Ui.lp(c, 2));
+
+        TextView log = Ui.text(c, com.ridepromax.assist.LiveLog.snapshot(), 11, R.color.text_dim, false);
+        log.setTypeface(android.graphics.Typeface.MONOSPACE);
+        log.setMaxLines(14);
+        log.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        card.addView(log, Ui.lp(c, 8));
+        log.setOnClickListener(v -> { com.ridepromax.assist.LiveLog.clear(); log.setText(com.ridepromax.assist.LiveLog.snapshot()); });
+
+        final Handler h = new Handler(Looper.getMainLooper());
+        final long[] seen = {-1L};
+        final Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            long v = com.ridepromax.assist.LiveLog.version();
+            if (v != seen[0]) { seen[0] = v; log.setText(com.ridepromax.assist.LiveLog.snapshot()); }
+            h.postDelayed(tick[0], 500);
+        };
+        log.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { h.removeCallbacks(tick[0]); h.post(tick[0]); }
+            @Override public void onViewDetachedFromWindow(View v) { h.removeCallbacks(tick[0]); }
+        });
     }
 
     // ------------------------------------------------------------------ rules
