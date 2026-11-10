@@ -108,6 +108,8 @@ public final class RideTextParser {
         public double fare = 0.0;
         /** Largest distance found on screen (trip drop distance). 0.0 when none found. */
         public double distance = 0.0;
+        /** First distance on screen when two or more are shown (pickup, then drop). NaN otherwise. */
+        public double pickupDistance = Double.NaN;
         public double baseFare = 0.0;
         public double tip = 0.0;
 
@@ -169,6 +171,11 @@ public final class RideTextParser {
             result.distance = extractMaxDistance(text);
         } catch (Throwable ignored) {
             result.distance = 0.0;
+        }
+        try {
+            result.pickupDistance = extractPickupDistance(text);
+        } catch (Throwable ignored) {
+            result.pickupDistance = Double.NaN;
         }
         return result;
     }
@@ -241,6 +248,18 @@ public final class RideTextParser {
             if (v > max) max = v;
         }
         return max;
+    }
+
+    /** Offer cards list pickup distance first and drop distance second; with one value we cannot tell. */
+    private static double extractPickupDistance(String text) {
+        Matcher m = DISTANCE.matcher(text);
+        double first = Double.NaN;
+        int count = 0;
+        while (m.find()) {
+            if (count == 0) first = toDouble(m.group(1));
+            count++;
+        }
+        return count >= 2 ? first : Double.NaN;
     }
 
     /** Converts Devanagari digits (०-९) to ASCII so "१० किमी" parses like "10 km". */
