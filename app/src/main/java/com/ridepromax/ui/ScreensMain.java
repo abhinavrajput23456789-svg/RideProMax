@@ -245,6 +245,7 @@ final class ScreensMain {
         DemoStore s = a.store;
         refreshPlan(a);
         Ui.add(root, Ui.text(c, "Hi, " + (s.name().isEmpty() ? "Rider" : s.name()), 20, R.color.text, true), 6);
+        UpdateManager.addCard(a, root);
 
         if (!s.canRunEngine()) {
             LinearLayout k = Ui.card(c, root);
@@ -351,36 +352,57 @@ final class ScreensMain {
         return !e.getText().toString().trim().isEmpty() && Double.isNaN(val(e));
     }
 
-    private static void placeList(ScreenActivity a, LinearLayout parent, String title, String hint, Set<String> words) {
+    private static SwitchCompat placeList(ScreenActivity a, LinearLayout parent, String title, String hint,
+                                          Set<String> on, Set<String> off, boolean listOn) {
         Context c = a;
         LinearLayout k = Ui.card(c, parent);
-        k.addView(Ui.text(c, title, 16, R.color.text, true));
+        SwitchCompat sw = Ui.toggle(c, k, title, listOn);
+        sw.setTextSize(16f);
         k.addView(Ui.dim(c, hint), Ui.lp(c, 2));
+        LinearLayout body = new LinearLayout(c);
+        body.setOrientation(LinearLayout.VERTICAL);
+        k.addView(body);
         LinearLayout list = new LinearLayout(c);
         list.setOrientation(LinearLayout.VERTICAL);
-        k.addView(list);
-        for (String w : new LinkedHashSet<>(words)) addPlaceRow(c, list, words, w);
-        EditText in = Ui.field(c, k, "", "Type a place name", InputType.TYPE_TEXT_FLAG_CAP_WORDS, "");
-        k.addView(Ui.secondary(c, "Add place", () -> {
+        body.addView(list);
+        for (String w : new LinkedHashSet<>(on)) addPlaceRow(c, list, on, off, w, true);
+        for (String w : new LinkedHashSet<>(off)) addPlaceRow(c, list, on, off, w, false);
+        EditText in = Ui.field(c, body, "", "Type a place name", InputType.TYPE_TEXT_FLAG_CAP_WORDS, "");
+        body.addView(Ui.secondary(c, "Add place", () -> {
             String w = in.getText().toString().trim();
             if (w.length() < 2) { Ui.toast(c, "Enter a place name."); return; }
-            if (words.add(w)) addPlaceRow(c, list, words, w);
+            if (on.contains(w) || off.contains(w)) { Ui.toast(c, "Already added."); return; }
+            on.add(w);
+            addPlaceRow(c, list, on, off, w, true);
             in.setText("");
         }), Ui.lp(c, 8));
+        // Whole list OFF: every place in it is ignored, nothing is deleted.
+        body.setAlpha(listOn ? 1f : 0.45f);
+        sw.setOnCheckedChangeListener((v, checked) -> body.setAlpha(checked ? 1f : 0.45f));
+        return sw;
     }
 
-    private static void addPlaceRow(Context c, LinearLayout list, Set<String> words, String w) {
+    /** One place with its own ON/OFF switch and a delete cross. */
+    private static void addPlaceRow(Context c, LinearLayout list, Set<String> on, Set<String> off, String w, boolean enabled) {
         LinearLayout r = new LinearLayout(c);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, Ui.dp(c, 6), 0, Ui.dp(c, 6));
+        r.setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 4));
         r.addView(Ui.icon(c, R.drawable.ic_pin, 20, R.color.yellow));
         TextView t = Ui.text(c, w, 15, R.color.text, false);
         t.setPadding(Ui.dp(c, 10), 0, 0, 0);
+        t.setAlpha(enabled ? 1f : 0.45f);
         r.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        SwitchCompat ps = new SwitchCompat(c);
+        ps.setChecked(enabled);
+        ps.setOnCheckedChangeListener((v, checked) -> {
+            if (checked) { off.remove(w); on.add(w); } else { on.remove(w); off.add(w); }
+            t.setAlpha(checked ? 1f : 0.45f);
+        });
+        r.addView(ps);
         ImageView x = Ui.icon(c, R.drawable.ic_close, 22, R.color.text_dim);
-        x.setPadding(Ui.dp(c, 6), Ui.dp(c, 6), Ui.dp(c, 6), Ui.dp(c, 6));
-        x.setOnClickListener(v -> { words.remove(w); list.removeView(r); });
+        x.setPadding(Ui.dp(c, 10), Ui.dp(c, 6), Ui.dp(c, 6), Ui.dp(c, 6));
+        x.setOnClickListener(v -> { on.remove(w); off.remove(w); list.removeView(r); });
         r.addView(x);
         list.addView(r);
     }
@@ -391,8 +413,14 @@ final class ScreensMain {
         RideRules r = s.rules();
         Set<String> veh = new LinkedHashSet<>(r.vehicleOn ? r.vehicles : new LinkedHashSet<String>());
         Set<String> svc = new LinkedHashSet<>(r.serviceOn ? r.services : new LinkedHashSet<String>());
+        // Places switched OFF one by one are kept here (the rule engine only ever sees the ON ones).
+        final android.content.SharedPreferences placePrefs = c.getSharedPreferences("ridepro_places", Context.MODE_PRIVATE);
         Set<String> avoid = new LinkedHashSet<>(r.avoidWords);
         Set<String> prefer = new LinkedHashSet<>(r.destinationWords);
+        Set<String> avoidOff = new LinkedHashSet<>(placePrefs.getStringSet("avoid_off", new java.util.HashSet<String>()));
+        Set<String> preferOff = new LinkedHashSet<>(placePrefs.getStringSet("prefer_off", new java.util.HashSet<String>()));
+        avoidOff.removeAll(avoid);
+        preferOff.removeAll(prefer);
 
         LinearLayout k = Ui.card(c, root);
         k.addView(Ui.text(c, "Vehicle", 16, R.color.text, true));
@@ -417,8 +445,8 @@ final class ScreensMain {
         EditText fMin = Ui.field(c, e, "Minimum earning (₹)", "e.g. 80", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, r.minFareOn ? fmt(r.minFare) : "");
         EditText fMax = Ui.field(c, e, "Maximum earning (₹)", "e.g. 500", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, r.maxFareOn ? fmt(r.maxFare) : "");
 
-        placeList(a, root, "Places to avoid", "Rides going to these places are skipped. Works when the ride app shows the drop place.", avoid);
-        placeList(a, root, "Places I prefer", "Only rides going to these places match. Leave empty for any place.", prefer);
+        SwitchCompat avoidSw = placeList(a, root, "Places to avoid", "Rides going to these places are skipped. Works when the ride app shows the drop place. Each place has its own switch.", avoid, avoidOff, r.avoidOn);
+        SwitchCompat preferSw = placeList(a, root, "Places I prefer", "Only rides going to these places match. Each place has its own switch.", prefer, preferOff, r.destinationOn);
 
         TextView msg = Ui.text(c, "", 13, R.color.red, false);
         Ui.add(root, msg, 10);
@@ -434,11 +462,15 @@ final class ScreensMain {
             boolean eo = earn.isChecked();
             n.minFareOn = eo && !Double.isNaN(val(fMin)); if (n.minFareOn) n.minFare = val(fMin);
             n.maxFareOn = eo && !Double.isNaN(val(fMax)); if (n.maxFareOn) n.maxFare = val(fMax);
-            n.avoidWords = new LinkedHashSet<>(avoid); n.avoidOn = !avoid.isEmpty();
-            n.destinationWords = new LinkedHashSet<>(prefer); n.destinationOn = !prefer.isEmpty();
+            n.avoidWords = new LinkedHashSet<>(avoid); n.avoidOn = avoidSw.isChecked() && !avoid.isEmpty();
+            n.destinationWords = new LinkedHashSet<>(prefer); n.destinationOn = preferSw.isChecked() && !prefer.isEmpty();
             List<String> errs = n.validate();
             if (!errs.isEmpty()) { msg.setText(errs.get(0)); return; }
             msg.setText("");
+            placePrefs.edit()
+                    .putStringSet("avoid_off", new java.util.HashSet<>(avoidOff))
+                    .putStringSet("prefer_off", new java.util.HashSet<>(preferOff))
+                    .apply();
             s.saveRules(n);
             Ui.toast(c, "Rules saved");
         }), 6);
@@ -495,7 +527,7 @@ final class ScreensMain {
         k.addView(Ui.text(c, code, 28, R.color.yellow, true), Ui.lp(c, 4));
         k.addView(Ui.dim(c, "When a friend you refer gets " + need + " matched rides, you earn " + ServerScreens.money(reward) + "."), Ui.lp(c, 8));
         k.addView(Ui.dim(c, link), Ui.lp(c, 6));
-        k.addView(Ui.primary(c, "Share invite (image + link)", () -> InviteShare.share(a, code, base)), Ui.lp(c, 12));
+        k.addView(Ui.primary(c, "Share invite", () -> InviteShare.share(a, code, base)), Ui.lp(c, 12));
         k.addView(Ui.secondary(c, "Copy code", () -> {
             android.content.ClipboardManager cm = (android.content.ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("code", code));
