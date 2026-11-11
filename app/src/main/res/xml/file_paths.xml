@@ -2,4 +2,6 @@
 <paths>
     <!-- the invite picture is made in the app cache and shared from here -->
     <cache-path name="invite" path="invite/" />
+    <!-- the downloaded app update (APK) is kept here until it is installed -->
+    <cache-path name="updates" path="updates/" />
 </paths>
