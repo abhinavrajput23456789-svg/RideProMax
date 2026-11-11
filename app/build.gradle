@@ -12,8 +12,23 @@ android {
         applicationId 'com.ridepromax.app'
         minSdk 30
         targetSdk 36
-        versionCode 1
-        versionName '1.0.0'
+        // Every GitHub build gets a higher number automatically (the run number), so the app can tell
+        // that a newer build exists. On your own computer it stays 1.
+        def buildNo = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        versionCode buildNo
+        versionName "1.0.${buildNo}"
+    }
+
+    // One fixed signing key for every build. Without this, GitHub makes a new random key each time and
+    // Android refuses to install a new build over the old one ("App not installed").
+    signingConfigs {
+        debug {
+            storeFile file('ridepro-update.keystore')
+            storePassword 'ridepro2026'
+            keyAlias 'ridepro'
+            keyPassword 'ridepro2026'
+            storeType 'pkcs12'
+        }
     }
 
     buildTypes {
