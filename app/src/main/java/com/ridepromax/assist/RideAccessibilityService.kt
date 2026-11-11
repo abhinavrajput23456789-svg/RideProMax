@@ -157,6 +157,8 @@ class RideAccessibilityService : AccessibilityService() {
     private var retryCount = 0
     private var lastScanAt = 0L
     private var lastActionAt = 0L
+    private var lastDiagAt = 0L
+    private var lastSeenPkg: String? = null
 
     private val retryRunnable = object : Runnable {
         override fun run() {
@@ -253,6 +255,15 @@ class RideAccessibilityService : AccessibilityService() {
         try {
             for (root in roots) {
                 // refresh() returns false when the node no longer reflects the live window.
+                val rootPkg = root.packageName?.toString()
+                if (rootPkg == null || !TARGET_PACKAGES.contains(rootPkg)) {
+                    // Diagnostics only: name the app (never its text) when it is not on the supported list.
+                    if (rootPkg != null && rootPkg != lastSeenPkg) {
+                        lastSeenPkg = rootPkg
+                        log("Seen app not in supported list: $rootPkg")
+                    }
+                    continue
+                }
                 val fresh = try { root.refresh() } catch (t: Throwable) { false }
                 if (!fresh) { anyStale = true; log("Stale screen, re-reading"); continue }
 
@@ -261,8 +272,17 @@ class RideAccessibilityService : AccessibilityService() {
                 if (sb.isEmpty()) continue
 
                 val ride = RideTextParser.parseScreenText(sb.toString())
-                if (!ride.hasFare()) continue
-                log("Offer: Rs ${ride.fare} (${ride.baseFare}+${ride.tip}) | pickup ${ride.pickupDistance} km | trip ${ride.distance} km")
+                if (!ride.hasFare()) {
+                    // Diagnostics: show what this app exposes when no fare is recognised (max once / 2 s).
+                    val nowDiag = SystemClock.uptimeMillis()
+                    if (nowDiag - lastDiagAt > 2000L) {
+                        lastDiagAt = nowDiag
+                        val preview = sb.toString().replace('\n', ' ').trim().take(140)
+                        log("No fare found in ${root.packageName}: $preview")
+                    }
+                    continue
+                }
+                log("Offer (${root.packageName}): Rs ${ride.fare} (${ride.baseFare}+${ride.tip}) | pickup ${ride.pickupDistance} km | trip ${ride.distance} km")
 
                 // Only accept when the rider's own rules pass. Rejected offers are left alone
                 // and simply expire in the ride app.
