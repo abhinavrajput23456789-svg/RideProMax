@@ -34,6 +34,7 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="gpay" />
         </intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
 
     <application
@@ -105,5 +106,8 @@
             </intent-filter>
         </service>
 
+        <activity android:name=".ui.VoiceGuideActivity" android:exported="false" />
+        <activity android:name=".ui.VideoGuideActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout" />
     </application>
 </manifest>
