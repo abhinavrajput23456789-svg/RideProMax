@@ -101,7 +101,7 @@ class RideAccessibilityService : AccessibilityService() {
 
         private const val RETRY_INTERVAL_MS = 100L
         private const val MAX_RETRIES = 20
-        private const val MIN_SCAN_GAP_MS = 80L
+        private const val MIN_SCAN_GAP_MS = 150L
         private const val ACTION_COOLDOWN_MS = 2000L
 
         private const val TAP_DURATION_MS = 50L
@@ -159,6 +159,8 @@ class RideAccessibilityService : AccessibilityService() {
     private var lastActionAt = 0L
     private var lastDiagAt = 0L
     private var lastSeenPkg: String? = null
+    private var engineCheckedAt = 0L
+    private var engineOn = false
 
     private val retryRunnable = object : Runnable {
         override fun run() {
@@ -184,6 +186,16 @@ class RideAccessibilityService : AccessibilityService() {
         LiveLog.add(msg)
     }
 
+    /** True only while the Engine switch is ON. Re-read from the phone at most once a second. */
+    private fun engineIsOn(): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (now - engineCheckedAt > 1000L) {
+            engineCheckedAt = now
+            engineOn = try { DemoStore(this).engineRunning() } catch (t: Throwable) { false }
+        }
+        return engineOn
+    }
+
     // ------------------------------------------------------------------ lifecycle
 
     override fun onServiceConnected() {
@@ -201,7 +213,9 @@ class RideAccessibilityService : AccessibilityService() {
             ) return
 
             val pkg = event.packageName?.toString()
-            if (pkg != null && pkg == packageName) return // ignore our own UI
+            // Do nothing (and use no battery / CPU) for other apps, and while the Engine is OFF.
+            if (pkg == null || !TARGET_PACKAGES.contains(pkg)) return
+            if (!engineIsOn()) return
 
             val now = SystemClock.uptimeMillis()
             if (now - lastScanAt < MIN_SCAN_GAP_MS) return
@@ -243,6 +257,7 @@ class RideAccessibilityService : AccessibilityService() {
      * @return true when the tree could not be read (null or stale root) and a retry is wanted.
      */
     private fun scanScreen(): Boolean {
+        if (!engineIsOn()) return false
         if (SystemClock.uptimeMillis() - lastActionAt < ACTION_COOLDOWN_MS) return false
 
         val roots = collectRoots()
@@ -256,14 +271,7 @@ class RideAccessibilityService : AccessibilityService() {
             for (root in roots) {
                 // refresh() returns false when the node no longer reflects the live window.
                 val rootPkg = root.packageName?.toString()
-                if (rootPkg == null || !TARGET_PACKAGES.contains(rootPkg)) {
-                    // Diagnostics only: name the app (never its text) when it is not on the supported list.
-                    if (rootPkg != null && rootPkg != lastSeenPkg) {
-                        lastSeenPkg = rootPkg
-                        log("Seen app not in supported list: $rootPkg")
-                    }
-                    continue
-                }
+                if (rootPkg == null || !TARGET_PACKAGES.contains(rootPkg)) continue
                 val fresh = try { root.refresh() } catch (t: Throwable) { false }
                 if (!fresh) { anyStale = true; log("Stale screen, re-reading"); continue }
 
@@ -272,13 +280,16 @@ class RideAccessibilityService : AccessibilityService() {
                 if (sb.isEmpty()) continue
 
                 val ride = RideTextParser.parseScreenText(sb.toString())
-                if (!ride.hasFare()) {
+                // A real ride offer shows a fare AND at least one distance. Screens with only an amount
+                // (earnings summary, wallet, "going on duty") are ignored, so they are never rule-checked,
+                // never counted and nothing on them is ever pressed.
+                if (!ride.hasFare() || !ride.hasDistance()) {
                     // Diagnostics: show what this app exposes when no fare is recognised (max once / 2 s).
                     val nowDiag = SystemClock.uptimeMillis()
                     if (nowDiag - lastDiagAt > 2000L) {
                         lastDiagAt = nowDiag
-                        val preview = sb.toString().replace('\n', ' ').trim().take(140)
-                        log("No fare found in ${root.packageName}: $preview")
+                        val preview = sb.toString().replace('\n', ' ').trim().take(200)
+                        log("Not an offer yet in ${root.packageName}: $preview")
                     }
                     continue
                 }
