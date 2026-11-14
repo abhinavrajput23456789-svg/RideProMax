@@ -65,10 +65,16 @@ public final class RideRules {
         return new RideRules();
     }
 
-    /** Rules for a brand-new rider: nothing is switched on until they choose. */
+    /** Rules for a brand-new rider: ready-made distance rules, everything else off. */
     public static RideRules fresh() {
         RideRules r = new RideRules();
-        r.minFareOn = false; r.maxPickupKmOn = false; r.categoriesOn = false;
+        r.minFareOn = false; r.categoriesOn = false;
+        // Ready-made rules: pickup 0 to 1.5 km, drop (trip) 8 to 30 km. The rider can change all of it.
+        r.minPickupKmOn = true; r.minPickupKm = 0;
+        r.maxPickupKmOn = true; r.maxPickupKm = 1.5;
+        r.minTripKmOn = true;   r.minTripKm = 8;
+        r.maxTripKmOn = true;   r.maxTripKm = 30;
+        r.rapidoEnabled = true; r.uberEnabled = true; r.olaEnabled = true; r.porterEnabled = true;
         return r;
     }
 
