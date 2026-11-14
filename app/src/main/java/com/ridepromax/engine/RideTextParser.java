@@ -59,10 +59,11 @@ public final class RideTextParser {
         m = TRIP_KM.matcher(text);
         if (m.find()) p.tripKm = num(m.group(1));
         String t = text.toLowerCase(Locale.ROOT);
-        boolean parcel = t.contains("parcel") || t.contains("delivery") || t.contains("पार्सल");
-        if (t.contains("bike") || t.contains("बाइक")) p.vehicle = "Bike";
-        else if (t.contains("auto") || t.contains("ऑटो")) p.vehicle = "Auto";
-        else if (t.contains("cab") || t.contains("sedan") || t.contains("suv") || t.contains("prime") || t.contains("uberx") || t.contains("कैब")) p.vehicle = "Cab";
+        boolean parcel = t.contains("parcel") || t.contains("delivery") || t.contains("पार्सल")
+                || t.contains("porter") || t.contains("mini truck") || t.contains("tempo") || t.contains("courier");
+        if (t.contains("bike") || t.contains("बाइक") || t.contains("moto") || t.contains("two wheeler") || t.contains("2 wheeler")) p.vehicle = "Bike";
+        else if (t.contains("auto") || t.contains("ऑटो") || t.contains("3 wheeler") || t.contains("three wheeler")) p.vehicle = "Auto";
+        else if (t.contains("cab") || t.contains("sedan") || t.contains("suv") || t.contains("prime") || t.contains("uberx") || t.contains("uber go") || t.contains("ubergo") || t.contains("premier") || t.contains("कैब")) p.vehicle = "Cab";
         if (parcel) p.serviceType = "Parcel";
         else if (p.vehicle != null || t.contains("ride")) p.serviceType = "Ride";
         p.category = parcel ? "Parcel" : p.vehicle;
