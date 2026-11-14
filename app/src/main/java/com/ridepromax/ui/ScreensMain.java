@@ -16,6 +16,8 @@ import androidx.appcompat.widget.SwitchCompat;
 
 import com.ridepromax.R;
 import com.ridepromax.data.DemoStore;
+import android.content.Intent;
+import com.ridepromax.data.RideStats;
 import com.ridepromax.engine.RideRules;
 import com.ridepromax.data.Fb;
 
@@ -288,6 +290,7 @@ final class ScreensMain {
         Ui.kv(c, st, "Matched your rules", String.valueOf(matched));
         Ui.kv(c, st, "Rules", s.rules().summary());
 
+        addTodayAndGuides(a, root);
         addLiveLog(a, root);
 
         Ui.menuRow(c, root, R.drawable.ic_rules, "Edit my rules", () -> a.reset(14));
@@ -300,6 +303,20 @@ final class ScreensMain {
 
 
     /** Live service log on Home. Refreshes twice a second while visible; tap it to clear. */
+    /** Today's numbers (kept on the phone) and the two ways to learn the app: spoken setup guide and guide video. */
+    private static void addTodayAndGuides(ScreenActivity a, LinearLayout root) {
+        Context c = a;
+        RideStats t = RideStats.today(c);
+        LinearLayout k = Ui.card(c, root);
+        k.addView(Ui.text(c, "Today", 16, R.color.text, true));
+        Ui.kv(c, k, "Rides checked", String.valueOf(t.checked));
+        Ui.kv(c, k, "Accepted", String.valueOf(t.accepted));
+        Ui.kv(c, k, "Rejected", String.valueOf(t.rejected));
+        if (t.accepted > 0) Ui.kv(c, k, "Fare of accepted rides (estimate)", "₹" + Math.round(t.earned));
+        Ui.menuRow(c, root, R.drawable.ic_shield, "Setup guide (with voice)", () -> a.startActivity(new Intent(a, VoiceGuideActivity.class)));
+        Ui.menuRow(c, root, R.drawable.ic_star, "Watch guide video", () -> a.startActivity(new Intent(a, VideoGuideActivity.class)));
+    }
+
     private static void addLiveLog(ScreenActivity a, LinearLayout root) {
         Context c = a;
         LinearLayout card = Ui.card(c, root);
