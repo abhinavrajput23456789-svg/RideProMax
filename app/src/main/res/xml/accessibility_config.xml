@@ -1,13 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- TEST VERSION: no android:packageNames, so the service also hears apps whose package name is
-     not known yet (e.g. Uber). The service itself only reads text of the supported apps and just
-     logs the package name of any other app. After the Uber package is confirmed, put
-     android:packageNames back with the correct list. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"
     android:canPerformGestures="true"
-    android:notificationTimeout="50"
+    android:notificationTimeout="100"
+    android:packageNames="com.rapido.rider,com.rapido.captain,com.ubercab.driver,com.olacabs.oladriver,com.theporter.android.driverapp"
     android:description="@string/accessibility_description" />
