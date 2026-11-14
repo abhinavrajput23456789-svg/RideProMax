@@ -24,7 +24,7 @@ import com.ridepromax.R;
 import com.ridepromax.data.DemoStore;
 
 /**
- * Optional floating RidePro icon (needs "Display over other apps"). Tap opens RidePro; drag moves it.
+ * Optional floating RidePro icon (needs "Display over other apps"). Drag moves it; tap shows today's checked / accepted / rejected rides and the engine switch.
  * Ring colour: green = engine running, yellow = paused/stopped, red = emergency stop. It only draws
  * its own icon; it never reads or taps other apps.
  */
@@ -72,23 +72,47 @@ public class FloatingBubbleService extends Service {
 
     private android.widget.LinearLayout panel;
     private final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable tick = new Runnable() { @Override public void run() { } };
+    private android.widget.Button engineBtn;
+    private TextView statChecked, statOk, statNo;
+    private int lastRing = -1;
+
+    /** While the panel is open the numbers refresh every 2 seconds; when it is closed nothing runs. */
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            if (panel == null) return;
+            fillPanel();
+            h.postDelayed(this, 2000);
+        }
+    };
+
+    private TextView statRow(android.widget.LinearLayout parent, String label, int colorRes) {
+        android.widget.LinearLayout r = new android.widget.LinearLayout(this);
+        r.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        TextView l = Ui.text(this, label, 14, R.color.text_dim, false);
+        TextView v = Ui.text(this, "0", 16, colorRes, true);
+        v.setGravity(Gravity.END);
+        r.addView(l, new android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        r.addView(v, new android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+        parent.addView(r, Ui.lp(this, 6));
+        return v;
+    }
 
     private void togglePanel(WindowManager.LayoutParams bubbleLp) {
         if (panel != null) { closePanel(); return; }
-        int w = Ui.dp(this, 200);
+        int w = Ui.dp(this, 220);
         android.widget.LinearLayout p = new android.widget.LinearLayout(this);
         p.setOrientation(android.widget.LinearLayout.VERTICAL);
-        p.setGravity(Gravity.CENTER_HORIZONTAL);
-        int pad = Ui.dp(this, 12);
+        int pad = Ui.dp(this, 14);
         p.setPadding(pad, pad, pad, pad);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(getColor(R.color.card)); bg.setCornerRadius(Ui.dp(this, 16)); bg.setStroke(Ui.dp(this, 1), getColor(R.color.stroke));
         p.setBackground(bg);
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.ridepro_logo);
-        logo.setAdjustViewBounds(true);
-        p.addView(logo, new android.widget.LinearLayout.LayoutParams(Ui.dp(this, 90), Ui.dp(this, 48)));
+
+        p.addView(Ui.text(this, "Today", 16, R.color.text, true));
+        statChecked = statRow(p, "Rides checked", R.color.text);
+        statOk = statRow(p, "Accepted", R.color.green);
+        statNo = statRow(p, "Rejected", R.color.red);
+
         DemoStore s = new DemoStore(this);
         engineBtn = Ui.primary(this, "", () -> {
             if (s.engineRunning()) s.setEngineState(DemoStore.ENGINE_STOPPED);
@@ -100,28 +124,34 @@ public class FloatingBubbleService extends Service {
             } else { s.setConsent("monitoring", true); s.setConsent("alerts", true); s.setEngineState(DemoStore.ENGINE_RUNNING); }
             fillPanel();
         });
-        p.addView(engineBtn, Ui.lp(this, 10));
-        fixBtn = Ui.secondary(this, "", () -> { s.setBubbleFixed(!s.bubbleFixed()); fillPanel(); });
-        p.addView(fixBtn, Ui.lp(this, 6));
+        p.addView(engineBtn, Ui.lp(this, 12));
+
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(w, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.x = Math.max(0, bubbleLp.x); lp.y = bubbleLp.y + Ui.dp(this, 62);
-        try { wm.addView(p, lp); panel = p; fillPanel(); } catch (Exception e) { panel = null; }
+        try {
+            wm.addView(p, lp);
+            panel = p;
+            fillPanel();
+            h.postDelayed(tick, 2000);
+        } catch (Exception e) { panel = null; }
     }
-
-    private android.widget.Button engineBtn, fixBtn;
 
     private void closePanel() {
         h.removeCallbacks(tick);
         if (panel != null) { try { wm.removeView(panel); } catch (Exception ignored) { } }
         panel = null;
+        engineBtn = null; statChecked = null; statOk = null; statNo = null;
     }
 
     private void fillPanel() {
         DemoStore s = new DemoStore(this);
         if (engineBtn != null) engineBtn.setText(s.engineRunning() ? "Turn OFF" : "Turn ON");
-        if (fixBtn != null) fixBtn.setText(s.bubbleFixed() ? "Unfix position" : "Fix position");
+        com.ridepromax.data.RideStats st = com.ridepromax.data.RideStats.today(this);
+        if (statChecked != null) statChecked.setText(String.valueOf(st.checked));
+        if (statOk != null) statOk.setText(String.valueOf(st.accepted));
+        if (statNo != null) statNo.setText(String.valueOf(st.rejected));
         paint();
     }
 
@@ -129,6 +159,8 @@ public class FloatingBubbleService extends Service {
         if (bubble == null) return;
         DemoStore s = new DemoStore(this);
         int col = s.engineRunning() ? R.color.green : DemoStore.ENGINE_EMERGENCY.equals(s.engineState()) ? R.color.red : R.color.yellow;
+        if (col == lastRing) return;          // nothing changed: do not rebuild the drawable
+        lastRing = col;
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.OVAL);
         d.setColor(getColor(R.color.card));
@@ -138,10 +170,12 @@ public class FloatingBubbleService extends Service {
 
     private void addBubble() {
         wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+        lastRing = -1;
         bubble = new ImageView(this);
         bubble.setImageResource(R.drawable.ridepro_logo);
         int pad = Ui.dp(this, 8);
         bubble.setPadding(pad, pad, pad, pad);
+        bubble.setScaleType(ImageView.ScaleType.FIT_CENTER);
         int size = Ui.dp(this, 56);
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(size, size,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -158,7 +192,6 @@ public class FloatingBubbleService extends Service {
                     case MotionEvent.ACTION_MOVE:
                         float dx = e.getRawX() - touchX, dy = e.getRawY() - touchY;
                         if (Math.abs(dx) > 10 || Math.abs(dy) > 10) moved = true;
-                        if (new DemoStore(FloatingBubbleService.this).bubbleFixed()) return true;
                         lp.x = startX + (int) dx; lp.y = startY + (int) dy;
                         try { wm.updateViewLayout(bubble, lp); } catch (Exception ignored) { }
                         return true;
