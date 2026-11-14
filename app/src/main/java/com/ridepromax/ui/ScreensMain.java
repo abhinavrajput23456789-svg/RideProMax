@@ -303,7 +303,7 @@ final class ScreensMain {
 
 
     /** Live service log on Home. Refreshes twice a second while visible; tap it to clear. */
-    /** Today's numbers (kept on the phone) and the two ways to learn the app: spoken setup guide and guide video. */
+    /** Today's numbers (kept on the phone) and the guide video (only when the admin has added a link). */
     private static void addTodayAndGuides(ScreenActivity a, LinearLayout root) {
         Context c = a;
         RideStats t = RideStats.today(c);
@@ -313,8 +313,7 @@ final class ScreensMain {
         Ui.kv(c, k, "Accepted", String.valueOf(t.accepted));
         Ui.kv(c, k, "Rejected", String.valueOf(t.rejected));
         if (t.accepted > 0) Ui.kv(c, k, "Fare of accepted rides (estimate)", "₹" + Math.round(t.earned));
-        Ui.menuRow(c, root, R.drawable.ic_shield, "Setup guide (with voice)", () -> a.startActivity(new Intent(a, VoiceGuideActivity.class)));
-        Ui.menuRow(c, root, R.drawable.ic_star, "Watch guide video", () -> a.startActivity(new Intent(a, VideoGuideActivity.class)));
+        HomeVideo.attach(a, root);   // guide video, right here on Home; hidden when no link is set
     }
 
     private static void addLiveLog(ScreenActivity a, LinearLayout root) {
