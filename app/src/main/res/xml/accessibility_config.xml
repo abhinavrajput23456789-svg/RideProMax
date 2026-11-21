@@ -5,6 +5,6 @@
     android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"
     android:canPerformGestures="true"
-    android:notificationTimeout="100"
+    android:notificationTimeout="0"
     android:packageNames="com.rapido.rider,com.rapido.captain,com.ubercab.driver,com.olacabs.oladriver,com.theporter.android.driverapp"
     android:description="@string/accessibility_description" />
