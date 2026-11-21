@@ -14,6 +14,7 @@ import com.ridepromax.data.DemoStore
 import com.ridepromax.engine.Decision
 import com.ridepromax.engine.OfferGuard
 import com.ridepromax.engine.RideRequest
+import com.ridepromax.engine.RideRules
 import com.ridepromax.engine.RideTextParser
 import com.ridepromax.engine.RuleEngine
 import org.json.JSONObject
@@ -99,9 +100,9 @@ class RideAccessibilityService : AccessibilityService() {
         private const val MAX_PARENT_HOPS = 8
         private const val MAX_LABEL_LENGTH = 40
 
-        private const val RETRY_INTERVAL_MS = 100L
-        private const val MAX_RETRIES = 20
-        private const val MIN_SCAN_GAP_MS = 150L
+        private const val RETRY_INTERVAL_MS = 50L
+        private const val MAX_RETRIES = 40
+        private const val MIN_SCAN_GAP_MS = 40L
         private const val ACTION_COOLDOWN_MS = 2000L
 
         private const val TAP_DURATION_MS = 50L
@@ -161,6 +162,11 @@ class RideAccessibilityService : AccessibilityService() {
     private var lastSeenPkg: String? = null
     private var engineCheckedAt = 0L
     private var engineOn = false
+    private var consentOk = false
+    private var rulesCache: RideRules? = null
+    private var storeRef: DemoStore? = null
+    private var lastNotReadyAt = 0L
+    private var trailingPending = false
 
     private val retryRunnable = object : Runnable {
         override fun run() {
@@ -186,14 +192,41 @@ class RideAccessibilityService : AccessibilityService() {
         LiveLog.add(msg)
     }
 
-    /** True only while the Engine switch is ON. Re-read from the phone at most once a second. */
-    private fun engineIsOn(): Boolean {
+    private fun store(): DemoStore {
+        var st = storeRef
+        if (st == null) { st = DemoStore(this); storeRef = st }
+        return st
+    }
+
+    /** Engine switch, monitoring consent and the rider's rules are re-read from the phone at most once a second. */
+    private fun refreshCache() {
         val now = SystemClock.uptimeMillis()
-        if (now - engineCheckedAt > 1000L) {
-            engineCheckedAt = now
-            engineOn = try { DemoStore(this).engineRunning() } catch (t: Throwable) { false }
+        if (now - engineCheckedAt < 1000L) return
+        engineCheckedAt = now
+        try {
+            val st = store()
+            engineOn = st.engineRunning()
+            consentOk = st.consent("monitoring")
+            rulesCache = st.rules()
+        } catch (t: Throwable) {
+            engineOn = false
         }
-        return engineOn
+    }
+
+    /** True only while the Engine switch is ON (and monitoring is allowed). */
+    private fun engineIsOn(): Boolean {
+        refreshCache()
+        return engineOn && consentOk
+    }
+
+    private val trailingRunnable = Runnable {
+        trailingPending = false
+        lastScanAt = SystemClock.uptimeMillis()
+        try {
+            if (scanScreen(null)) startRetryLoop()
+        } catch (t: Throwable) {
+            Log.e(TAG, "trailing scan failed", t)
+        }
     }
 
     // ------------------------------------------------------------------ lifecycle
@@ -218,10 +251,16 @@ class RideAccessibilityService : AccessibilityService() {
             if (!engineIsOn()) return
 
             val now = SystemClock.uptimeMillis()
-            if (now - lastScanAt < MIN_SCAN_GAP_MS) return
+            if (now - lastScanAt < MIN_SCAN_GAP_MS) {
+                if (!trailingPending) {
+                    trailingPending = true
+                    handler.postDelayed(trailingRunnable, MIN_SCAN_GAP_MS)
+                }
+                return
+            }
             lastScanAt = now
 
-            if (scanScreen()) startRetryLoop()
+            if (scanScreen(event)) startRetryLoop()
         } catch (t: Throwable) {
             Log.e(TAG, "onAccessibilityEvent failed", t)
         }
@@ -252,64 +291,68 @@ class RideAccessibilityService : AccessibilityService() {
         handler.postDelayed(retryRunnable, RETRY_INTERVAL_MS)
     }
 
+    private class Verdict(val req: RideRequest, val decision: Decision, val matched: Boolean, val destination: String?)
+
     /**
-     * Reads every relevant window once.
-     * @return true when the tree could not be read (null or stale root) and a retry is wanted.
+     * Reads the offer once and, when it matches the rider's rules, presses Accept straight away.
+     * History, stats and the live log are written AFTER the press, never before it.
+     * @return true when the tree could not be read yet and a quick retry is wanted.
      */
-    private fun scanScreen(): Boolean {
+    private fun scanScreen(event: AccessibilityEvent? = null): Boolean {
         if (!engineIsOn()) return false
         if (SystemClock.uptimeMillis() - lastActionAt < ACTION_COOLDOWN_MS) return false
 
-        val roots = collectRoots()
+        val t0 = SystemClock.uptimeMillis()
+        val roots = collectRoots(event)
         if (roots.isEmpty()) {
-            log("Screen not readable yet, retrying")
+            val now = SystemClock.uptimeMillis()
+            if (now - lastNotReadyAt > 2000L) { lastNotReadyAt = now; log("Screen not readable yet, retrying") }
             return true
         }
 
-        var anyStale = false
+        var needRetry = false
         try {
             for (root in roots) {
-                // refresh() returns false when the node no longer reflects the live window.
                 val rootPkg = root.packageName?.toString()
                 if (rootPkg == null || !TARGET_PACKAGES.contains(rootPkg)) continue
-                val fresh = try { root.refresh() } catch (t: Throwable) { false }
-                if (!fresh) { anyStale = true; log("Stale screen, re-reading"); continue }
 
-                val sb = StringBuilder()
-                extractAllText(root, sb)
-                if (sb.isEmpty()) continue
+                val sb = StringBuilder(512)
+                val hit = arrayOfNulls<AccessibilityNodeInfo>(1)
+                try {
+                    readTree(root, sb, hit, 0)              // one pass: all text + the first Accept / swipe control
+                    if (sb.isEmpty()) { needRetry = true; continue }
 
-                val ride = RideTextParser.parseScreenText(sb.toString())
-                // A real ride offer shows a fare AND at least one distance. Screens with only an amount
-                // (earnings summary, wallet, "going on duty") are ignored, so they are never rule-checked,
-                // never counted and nothing on them is ever pressed.
-                if (!ride.hasFare() || !ride.hasDistance()) {
-                    // Diagnostics: show what this app exposes when no fare is recognised (max once / 2 s).
-                    val nowDiag = SystemClock.uptimeMillis()
-                    if (nowDiag - lastDiagAt > 2000L) {
-                        lastDiagAt = nowDiag
-                        val preview = sb.toString().replace('\n', ' ').trim().take(200)
-                        log("Not an offer yet in ${root.packageName}: $preview")
+                    val text = sb.toString()
+                    val ride = RideTextParser.parseScreenText(text)
+                    // A real offer shows a fare AND at least one distance; other screens are ignored.
+                    if (!ride.hasFare() || !ride.hasDistance()) {
+                        val now = SystemClock.uptimeMillis()
+                        if (now - lastDiagAt > 2000L) {
+                            lastDiagAt = now
+                            log("Not an offer yet in $rootPkg: ${text.replace('\n', ' ').trim().take(200)}")
+                        }
+                        continue
                     }
-                    continue
-                }
-                log("Offer (${root.packageName}): Rs ${ride.fare} (${ride.baseFare}+${ride.tip}) | pickup ${ride.pickupDistance} km | trip ${ride.distance} km")
 
-                // Only accept when the rider's own rules pass. Rejected offers are left alone
-                // and simply expire in the ride app.
-                if (!rulesAllow(root.packageName?.toString(), sb.toString(), ride)) continue
-
-                if (findAndActionAcceptButton(root)) {
-                    lastActionAt = SystemClock.uptimeMillis()
-                    log("Accept pressed")
-                    return false
+                    val v = decide(rootPkg, text, ride) ?: continue
+                    if (v.matched) {
+                        val node = hit[0]
+                        val acted = (node != null && actOn(node)) || findAndActionAcceptButton(root)
+                        if (acted) lastActionAt = SystemClock.uptimeMillis()
+                        val ms = SystemClock.uptimeMillis() - t0
+                        handler.post { record(v, rootPkg, ride, acted, ms) }
+                        if (acted) return false
+                    } else {
+                        handler.post { record(v, rootPkg, ride, false, 0L) }
+                    }
+                } finally {
+                    recycleQuietly(hit[0])
                 }
-                log("Rules passed but no Accept button found")
             }
         } finally {
             for (r in roots) recycleQuietly(r)
         }
-        return anyStale
+        return needRetry
     }
 
     private fun platformOf(pkg: String?): String? = when {
@@ -322,15 +365,14 @@ class RideAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Runs the offer through the app's RuleEngine using the rules saved in the app.
-     * No active rules => engine returns MATCHED => every ride is accepted.
-     * Automation off, or monitoring consent not given => nothing is accepted.
+     * Pure calculation with the cached rules, no disk or UI work, so it is fast.
+     * No active rules => the engine returns MATCHED. Engine OFF / no consent => null (nothing is accepted).
      */
-    private fun rulesAllow(pkg: String?, text: String, ride: RideTextParser.ParsedRide): Boolean {
+    private fun decide(pkg: String?, text: String, ride: RideTextParser.ParsedRide): Verdict? {
         return try {
-            val platform = platformOf(pkg) ?: return false
-            val store = DemoStore(this)
-            if (!store.consent("monitoring") || !store.engineRunning()) return false
+            val platform = platformOf(pkg) ?: return null
+            if (!engineOn || !consentOk) return null
+            val rules = rulesCache ?: return null
 
             val extra = RideTextParser.parse(text) // vehicle / service / destination labels
             val pickup = if (!ride.pickupDistance.isNaN()) ride.pickupDistance else extra.pickupKm
@@ -347,30 +389,98 @@ class RideAccessibilityService : AccessibilityService() {
             req.vehicle = extra.vehicle
             req.serviceType = extra.serviceType
 
-            val decision = RuleEngine.evaluate(req, store.rules(), true)
-            val matched = decision.outcome == Decision.Outcome.MATCHED
-
-            // Record each distinct offer once in ride history / stats.
-            val key = "$pkg|${ride.fare}|$pickup|${ride.distance}|${extra.destination}"
-            val now = System.currentTimeMillis()
-            if (guard.admit(key, now, now) == OfferGuard.Verdict.OK) {
-                if (matched) store.setLastMatch(req)
-                try {
-                    store.evaluateAndRecord(req, decision, false, JSONObject().put("source", "screen"))
-                } catch (t: Throwable) {
-                    Log.w(TAG, "history record failed: ${t.message}")
-                }
-            }
-            log("Rules: ${decision.outcome} ${decision.reasonText()}")
-            matched
+            val decision = RuleEngine.evaluate(req, rules, true)
+            Verdict(req, decision, decision.outcome == Decision.Outcome.MATCHED, extra.destination)
         } catch (t: Throwable) {
             Log.e(TAG, "rule check failed, not accepting", t)
-            false
+            null
         }
     }
 
+    /** History, stats and live log. Runs after the Accept press, once per distinct offer. */
+    private fun record(v: Verdict, pkg: String, ride: RideTextParser.ParsedRide, acted: Boolean, ms: Long) {
+        try {
+            val key = "$pkg|${ride.fare}|${ride.pickupDistance}|${ride.distance}|${v.destination}"
+            val now = System.currentTimeMillis()
+            if (guard.admit(key, now, now) != OfferGuard.Verdict.OK) return
+            log("Offer ($pkg): Rs ${ride.fare} (${ride.baseFare}+${ride.tip}) | pickup ${ride.pickupDistance} km | trip ${ride.distance} km")
+            log("Rules: ${v.decision.outcome} ${v.decision.reasonText()}")
+            if (v.matched) {
+                log(if (acted) "Accept pressed ($ms ms after reading)" else "Rules passed but no Accept button found")
+                store().setLastMatch(v.req)
+            }
+            try {
+                store().evaluateAndRecord(v.req, v.decision, false, JSONObject().put("source", "screen"))
+            } catch (t: Throwable) {
+                Log.w(TAG, "history record failed: ${t.message}")
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "record failed: ${t.message}")
+        }
+    }
+
+    /** Swipe control first, otherwise a normal press (node, parent chain, coordinates). */
+    private fun actOn(node: AccessibilityNodeInfo): Boolean {
+        val label = labelOf(node)
+        if (SWIPE_REGEX.containsMatchIn(label) && performSwipe(node)) return true
+        return performAccept(node)
+    }
+
+    /** One walk of the tree: appends all text and keeps a copy of the first Accept / swipe control it meets. */
+    @Suppress("DEPRECATION")
+    private fun readTree(node: AccessibilityNodeInfo?, sb: StringBuilder, hit: Array<AccessibilityNodeInfo?>, depth: Int) {
+        if (node == null || depth > MAX_TREE_DEPTH) return
+        try {
+            val ts = node.text?.toString()
+            val ds = node.contentDescription?.toString()
+            if (!ts.isNullOrBlank()) sb.append(ts).append(' ')
+            if (!ds.isNullOrBlank() && ds != ts) sb.append(ds).append(' ')
+
+            if (hit[0] == null && (!ts.isNullOrBlank() || !ds.isNullOrBlank())) {
+                val label = ((ts ?: "") + " " + (ds ?: "")).trim().lowercase()
+                if (label.isNotEmpty() && label.length <= MAX_LABEL_LENGTH &&
+                    !NEGATIVE_REGEX.containsMatchIn(label) &&
+                    (SWIPE_REGEX.containsMatchIn(label) || ACCEPT_REGEX.containsMatchIn(label))
+                ) {
+                    hit[0] = AccessibilityNodeInfo.obtain(node)
+                }
+            }
+
+            for (i in 0 until node.childCount) {
+                val child = try { node.getChild(i) } catch (t: Throwable) { null } ?: continue
+                try {
+                    readTree(child, sb, hit, depth + 1)
+                } finally {
+                    recycleQuietly(child)
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "readTree: ${t.message}")
+        }
+    }
+
+    /** Fast path: the window that just changed. Falls back to scanning all supported-app windows. */
+    private fun collectRoots(event: AccessibilityEvent?): List<AccessibilityNodeInfo> {
+        val roots = ArrayList<AccessibilityNodeInfo>(2)
+        try {
+            val src = event?.source
+            if (src != null) {
+                val w = try { src.window } catch (t: Throwable) { null }
+                val r = try { w?.root } catch (t: Throwable) { null }
+                if (r != null) {
+                    if (TARGET_PACKAGES.contains(r.packageName?.toString())) roots.add(r) else recycleQuietly(r)
+                }
+                @Suppress("DEPRECATION") w?.recycle()
+                recycleQuietly(src)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "fast root failed: ${t.message}")
+        }
+        return if (roots.isNotEmpty()) roots else collectRootsSlow()
+    }
+
     /** Roots of every supported-app window (overlays included), or the active window as fallback. */
-    private fun collectRoots(): List<AccessibilityNodeInfo> {
+    private fun collectRootsSlow(): List<AccessibilityNodeInfo> {
         val roots = ArrayList<AccessibilityNodeInfo>()
         try {
             val ws = windows
