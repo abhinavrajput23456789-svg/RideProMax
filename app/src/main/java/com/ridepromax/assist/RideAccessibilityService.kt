@@ -17,6 +17,7 @@ import com.ridepromax.engine.RideRequest
 import com.ridepromax.engine.RideRules
 import com.ridepromax.engine.RideTextParser
 import com.ridepromax.engine.RuleEngine
+import com.ridepromax.ui.RideAnnouncer
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.ArrayDeque
@@ -119,7 +120,7 @@ class RideAccessibilityService : AccessibilityService() {
 
         /** Accept / confirm triggers (English + Hindi). Matched case-insensitively. */
         val ACCEPT_KEYWORDS: Array<String> = arrayOf(
-            "accept ride", "accept", "confirm", "match", "book", "order",
+            "accept ride", "accept", "confirm", "match", "book", "order", "एक्सेप्ट", "स्वीकारें",
             "شروع करें", "शुरू करें", "स्वीकार करें", "स्वीकार", "कन्फर्म", "हाँ", "हां", "लागू करें"
         )
 
@@ -167,6 +168,7 @@ class RideAccessibilityService : AccessibilityService() {
     private var storeRef: DemoStore? = null
     private var lastNotReadyAt = 0L
     private var trailingPending = false
+    private var announcer: RideAnnouncer? = null
 
     private val retryRunnable = object : Runnable {
         override fun run() {
@@ -233,6 +235,7 @@ class RideAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        announcer = try { RideAnnouncer(this) } catch (t: Throwable) { null }
         log("Service connected and watching")
     }
 
@@ -273,12 +276,16 @@ class RideAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         handler.removeCallbacksAndMessages(null)
+        try { announcer?.release() } catch (t: Throwable) { }
+        announcer = null
         retrying = false
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        try { announcer?.release() } catch (t: Throwable) { }
+        announcer = null
         super.onDestroy()
     }
 
@@ -318,8 +325,9 @@ class RideAccessibilityService : AccessibilityService() {
 
                 val sb = StringBuilder(512)
                 val hit = arrayOfNulls<AccessibilityNodeInfo>(1)
+                val buttons = ArrayList<String>(8)
                 try {
-                    readTree(root, sb, hit, 0)              // one pass: all text + the first Accept / swipe control
+                    readTree(root, sb, hit, buttons, 0)              // one pass: all text + the first Accept / swipe control
                     if (sb.isEmpty()) { needRetry = true; continue }
 
                     val text = sb.toString()
@@ -340,10 +348,12 @@ class RideAccessibilityService : AccessibilityService() {
                         val acted = (node != null && actOn(node)) || findAndActionAcceptButton(root)
                         if (acted) lastActionAt = SystemClock.uptimeMillis()
                         val ms = SystemClock.uptimeMillis() - t0
-                        handler.post { record(v, rootPkg, ride, acted, ms) }
+                        val btns = buttons.joinToString(" | ")
+                        if (acted) handler.post { announcer?.onAccepted(platformOf(rootPkg) ?: "", ride) }
+                        handler.post { record(v, rootPkg, ride, acted, ms, btns) }
                         if (acted) return false
                     } else {
-                        handler.post { record(v, rootPkg, ride, false, 0L) }
+                        handler.post { record(v, rootPkg, ride, false, 0L, "") }
                     }
                 } finally {
                     recycleQuietly(hit[0])
@@ -398,7 +408,7 @@ class RideAccessibilityService : AccessibilityService() {
     }
 
     /** History, stats and live log. Runs after the Accept press, once per distinct offer. */
-    private fun record(v: Verdict, pkg: String, ride: RideTextParser.ParsedRide, acted: Boolean, ms: Long) {
+    private fun record(v: Verdict, pkg: String, ride: RideTextParser.ParsedRide, acted: Boolean, ms: Long, buttons: String) {
         try {
             val key = "$pkg|${ride.fare}|${ride.pickupDistance}|${ride.distance}|${v.destination}"
             val now = System.currentTimeMillis()
@@ -406,7 +416,7 @@ class RideAccessibilityService : AccessibilityService() {
             log("Offer ($pkg): Rs ${ride.fare} (${ride.baseFare}+${ride.tip}) | pickup ${ride.pickupDistance} km | trip ${ride.distance} km")
             log("Rules: ${v.decision.outcome} ${v.decision.reasonText()}")
             if (v.matched) {
-                log(if (acted) "Accept pressed ($ms ms after reading)" else "Rules passed but no Accept button found")
+                log(if (acted) "Accept pressed ($ms ms after reading)" else "Rules passed but no Accept button found. Buttons seen: $buttons")
                 store().setLastMatch(v.req)
             }
             try {
@@ -428,13 +438,18 @@ class RideAccessibilityService : AccessibilityService() {
 
     /** One walk of the tree: appends all text and keeps a copy of the first Accept / swipe control it meets. */
     @Suppress("DEPRECATION")
-    private fun readTree(node: AccessibilityNodeInfo?, sb: StringBuilder, hit: Array<AccessibilityNodeInfo?>, depth: Int) {
+    private fun readTree(node: AccessibilityNodeInfo?, sb: StringBuilder, hit: Array<AccessibilityNodeInfo?>, buttons: ArrayList<String>, depth: Int) {
         if (node == null || depth > MAX_TREE_DEPTH) return
         try {
             val ts = node.text?.toString()
             val ds = node.contentDescription?.toString()
             if (!ts.isNullOrBlank()) sb.append(ts).append(' ')
             if (!ds.isNullOrBlank() && ds != ts) sb.append(ds).append(' ')
+
+            if (buttons.size < 8 && node.isClickable) {
+                val bl = (if (!ts.isNullOrBlank()) ts else ds)?.trim()
+                if (!bl.isNullOrEmpty() && bl.length <= 30) buttons.add(bl)
+            }
 
             if (hit[0] == null && (!ts.isNullOrBlank() || !ds.isNullOrBlank())) {
                 val label = ((ts ?: "") + " " + (ds ?: "")).trim().lowercase()
@@ -449,7 +464,7 @@ class RideAccessibilityService : AccessibilityService() {
             for (i in 0 until node.childCount) {
                 val child = try { node.getChild(i) } catch (t: Throwable) { null } ?: continue
                 try {
-                    readTree(child, sb, hit, depth + 1)
+                    readTree(child, sb, hit, buttons, depth + 1)
                 } finally {
                     recycleQuietly(child)
                 }
