@@ -111,6 +111,12 @@ public final class RideTextParser {
         public double distance = 0.0;
         /** First distance on screen when two or more are shown (pickup, then drop). NaN otherwise. */
         public double pickupDistance = Double.NaN;
+        /** Full pickup / drop text read from the offer card ("" when it could not be told apart). */
+        public String pickupPlace = "";
+        public String dropPlace = "";
+        /** Short area names for speaking and the popup, e.g. "Malviya Nagar", "MNIT". */
+        public String pickupArea = "";
+        public String dropArea = "";
         public double baseFare = 0.0;
         public double tip = 0.0;
 
@@ -177,6 +183,11 @@ public final class RideTextParser {
             result.pickupDistance = extractPickupDistance(text);
         } catch (Throwable ignored) {
             result.pickupDistance = Double.NaN;
+        }
+        try {
+            extractPlaces(text, result);
+        } catch (Throwable ignored) {
+            result.pickupPlace = ""; result.dropPlace = ""; result.pickupArea = ""; result.dropArea = "";
         }
         return result;
     }
@@ -261,6 +272,60 @@ public final class RideTextParser {
             count++;
         }
         return count >= 2 ? first : Double.NaN;
+    }
+
+    private static final Pattern PLACE_END = Pattern.compile(
+            "(?i)customer added|accept|swipe|decline|reject|cash|\\bextra\\b|\\btips?\\b|₹|\\brs\\b|\\binr\\b");
+    private static final Pattern PLACE_FILLER = Pattern.compile("(?i)^(?:away|trip|drop|drop-off|pickup|pick-up|from|to|mins?|minutes?)\\b[\\s:\\-]*");
+    private static final Pattern TRAIL_TIME = Pattern.compile("(?i)[\\s(]*\\d+\\s*(?:mins?|minutes?)?[\\s(]*$");
+
+    /**
+     * Offer cards list: pickup distance, pickup place, drop distance, drop place. Best effort: the text between
+     * the first and second distance is the pickup place, the text after the second distance is the drop place.
+     */
+    private static void extractPlaces(String text, ParsedRide out) {
+        Matcher m = DISTANCE.matcher(text);
+        int firstEnd = -1, secondStart = -1, secondEnd = -1, n = 0;
+        while (m.find()) {
+            n++;
+            if (n == 1) firstEnd = m.end();
+            else if (n == 2) { secondStart = m.start(); secondEnd = m.end(); break; }
+        }
+        if (n < 2) return;
+        out.pickupPlace = cleanPlace(text.substring(firstEnd, secondStart));
+        out.dropPlace = cleanPlace(text.substring(secondEnd));
+        out.pickupArea = shortArea(out.pickupPlace);
+        out.dropArea = shortArea(out.dropPlace);
+    }
+
+    private static String cleanPlace(String raw) {
+        String s = raw == null ? "" : raw;
+        Matcher e = PLACE_END.matcher(s);
+        if (e.find()) s = s.substring(0, e.start());
+        s = TRAIL_TIME.matcher(s).replaceAll("");
+        s = s.replaceAll("^[\\s)\\-–:·,.]+", "");
+        for (int i = 0; i < 3; i++) s = PLACE_FILLER.matcher(s).replaceFirst("");
+        s = s.replaceAll("\\s+", " ").trim();
+        return s.length() > 160 ? s.substring(0, 160) : s;
+    }
+
+    /** "Malviya_Nagar_JAI 2 - 91, Temple Rd, ..." -> "Malviya Nagar"; "MNIT_JAI - Allen ..." -> "MNIT". */
+    private static String shortArea(String place) {
+        if (place == null || place.isEmpty()) return "";
+        String s = place;
+        int dash = s.indexOf(" - ");
+        if (dash > 0) s = s.substring(0, dash);
+        int comma = s.indexOf(',');
+        if (comma > 0) s = s.substring(0, comma);
+        s = s.replace('_', ' ').trim();
+        String[] t = s.split("\\s+");
+        int len = t.length;
+        if (len > 1 && t[len - 1].matches("\\d+")) len--;                 // trailing number
+        if (len > 1 && t[len - 1].matches("[A-Z]{2,4}")) len--;            // trailing city code such as JAI
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < len; i++) { if (i > 0) sb.append(' '); sb.append(t[i]); }
+        String r = sb.toString().trim();
+        return r.length() > 40 ? r.substring(0, 40) : r;
     }
 
     /** Converts Devanagari digits (०-९) to ASCII so "१० किमी" parses like "10 km". */
