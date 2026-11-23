@@ -313,6 +313,13 @@ final class ScreensMain {
         Ui.kv(c, k, "Accepted", String.valueOf(t.accepted));
         Ui.kv(c, k, "Rejected", String.valueOf(t.rejected));
         if (t.accepted > 0) Ui.kv(c, k, "Fare of accepted rides (estimate)", "₹" + Math.round(t.earned));
+        LinearLayout an = Ui.card(c, root);
+        an.addView(Ui.text(c, "After a ride is accepted", 16, R.color.text, true));
+        SwitchCompat popSw = Ui.toggle(c, an, "Show ride details popup", RideAnnouncer.popupOn(c));
+        popSw.setOnCheckedChangeListener((v, on) -> RideAnnouncer.setPopup(c, on));
+        SwitchCompat voiceSw = Ui.toggle(c, an, "Speak pickup, drop and fare", RideAnnouncer.voiceOn(c));
+        voiceSw.setOnCheckedChangeListener((v, on) -> RideAnnouncer.setVoice(c, on));
+        an.addView(Ui.secondary(c, "Test voice", () -> RideAnnouncer.testVoice(c)), Ui.lp(c, 8));
         HomeVideo.attach(a, root);   // guide video, right here on Home; hidden when no link is set
     }
 
