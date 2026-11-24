@@ -18,6 +18,7 @@ import com.ridepromax.R;
 import com.ridepromax.data.DemoStore;
 import android.content.Intent;
 import com.ridepromax.data.RideStats;
+import com.ridepromax.data.TripMode;
 import com.ridepromax.engine.RideRules;
 import com.ridepromax.data.Fb;
 
@@ -242,6 +243,28 @@ final class ScreensMain {
 
     private static String lastPlanSig = "";
 
+    private static android.content.SharedPreferences.OnSharedPreferenceChangeListener tripListener;
+    private static ScreenActivity tripOwner;
+
+    private static void watchTrip(ScreenActivity a) {
+        if (tripOwner == a && tripListener != null) return;
+        final android.content.SharedPreferences sp = a.getApplicationContext().getSharedPreferences("ridepro_trip", Context.MODE_PRIVATE);
+        if (tripListener != null) sp.unregisterOnSharedPreferenceChangeListener(tripListener);
+        tripOwner = a;
+        tripListener = (p, key) -> {
+            ScreenActivity o = tripOwner;
+            if (o != null && !o.isFinishing() && !o.isDestroyed() && o.screenId == 10) o.runOnUiThread(o::render);
+        };
+        sp.registerOnSharedPreferenceChangeListener(tripListener);
+        a.getLifecycle().addObserver((androidx.lifecycle.LifecycleEventObserver) (src, ev) -> {
+            if (ev == androidx.lifecycle.Lifecycle.Event.ON_DESTROY && tripOwner == a) {
+                sp.unregisterOnSharedPreferenceChangeListener(tripListener);
+                tripListener = null;
+                tripOwner = null;
+            }
+        });
+    }
+
     private static void home(ScreenActivity a, LinearLayout root) {
         Context c = a;
         DemoStore s = a.store;
@@ -249,7 +272,22 @@ final class ScreensMain {
         Ui.add(root, Ui.text(c, "Hi, " + (s.name().isEmpty() ? "Rider" : s.name()), 20, R.color.text, true), 6);
         UpdateManager.addCard(a, root);
 
-        if (!s.canRunEngine()) {
+        watchTrip(a);
+        if (TripMode.isActive(c)) {
+            LinearLayout k = Ui.card(c, root);
+            k.setGravity(Gravity.CENTER_HORIZONTAL);
+            ImageView pw = Ui.icon(c, R.drawable.ic_power, 72, R.color.yellow);
+            pw.setColorFilter(0xFFFF8A00);
+            k.addView(pw);
+            TextView st = Ui.text(c, "Trip mode", 22, R.color.yellow, true);
+            st.setTextColor(0xFFFF8A00);
+            st.setGravity(Gravity.CENTER);
+            k.addView(st, Ui.lp(c, 8));
+            TextView d = Ui.dim(c, "A trip is running, so RidePro is not picking new rides. Tap End trip when the trip is finished.");
+            d.setGravity(Gravity.CENTER);
+            k.addView(d, Ui.lp(c, 4));
+            k.addView(Ui.primary(c, "End trip", () -> { TripMode.end(c); a.render(); }), Ui.lp(c, 14));
+        } else if (!s.canRunEngine()) {
             LinearLayout k = Ui.card(c, root);
             k.setGravity(Gravity.CENTER_HORIZONTAL);
             k.addView(Ui.icon(c, R.drawable.ic_star, 44, R.color.yellow));
@@ -280,6 +318,7 @@ final class ScreensMain {
             sl.topMargin = Ui.dp(c, 16); sl.bottomMargin = Ui.dp(c, 6);
             k.addView(sw, sl);
             if (!s.planName().isEmpty()) k.addView(Ui.dim(c, "Plan: " + s.planName() + (s.planEnds().isEmpty() ? "" : " · until " + s.planEnds().split(" ")[0])), Ui.lp(c, 10));
+            if (on) k.addView(Ui.secondary(c, "Start trip mode", () -> { TripMode.start(c); a.render(); }), Ui.lp(c, 10));
         }
 
         int matched = 0, total = 0;
@@ -319,6 +358,8 @@ final class ScreensMain {
         popSw.setOnCheckedChangeListener((v, on) -> RideAnnouncer.setPopup(c, on));
         SwitchCompat voiceSw = Ui.toggle(c, an, "Speak pickup, drop and fare", RideAnnouncer.voiceOn(c));
         voiceSw.setOnCheckedChangeListener((v, on) -> RideAnnouncer.setVoice(c, on));
+        SwitchCompat tripSw = Ui.toggle(c, an, "Go to Trip mode after accepting", TripMode.autoOn(c));
+        tripSw.setOnCheckedChangeListener((v, on) -> TripMode.setAuto(c, on));
         an.addView(Ui.secondary(c, "Test voice", () -> RideAnnouncer.testVoice(c)), Ui.lp(c, 8));
         HomeVideo.attach(a, root);   // guide video, right here on Home; hidden when no link is set
     }
