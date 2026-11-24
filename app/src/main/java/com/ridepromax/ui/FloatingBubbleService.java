@@ -75,6 +75,18 @@ public class FloatingBubbleService extends Service {
     private android.widget.Button engineBtn;
     private TextView statChecked, statOk, statNo;
     private int lastRing = -1;
+    private android.widget.Button tripBtn;
+    private TextView tripLabel;
+    private static final int TRIP_ORANGE = 0xFFFF8A00;
+
+    /** Keeps the ring colour right even while the panel is closed (turns orange when a trip starts). */
+    private final Runnable ringTick = new Runnable() {
+        @Override public void run() {
+            if (bubble == null) return;
+            paint();
+            h.postDelayed(this, 2000);
+        }
+    };
 
     /** While the panel is open the numbers refresh every 2 seconds; when it is closed nothing runs. */
     private final Runnable tick = new Runnable() {
@@ -108,14 +120,19 @@ public class FloatingBubbleService extends Service {
         bg.setColor(getColor(R.color.card)); bg.setCornerRadius(Ui.dp(this, 16)); bg.setStroke(Ui.dp(this, 1), getColor(R.color.stroke));
         p.setBackground(bg);
 
-        p.addView(Ui.text(this, "Today", 16, R.color.text, true));
+        tripLabel = Ui.text(this, "Trip mode - new rides paused", 14, R.color.yellow, true);
+        tripLabel.setTextColor(TRIP_ORANGE);
+        tripLabel.setVisibility(android.view.View.GONE);
+        p.addView(tripLabel);
+        p.addView(Ui.text(this, "Today", 16, R.color.text, true), Ui.lp(this, 6));
         statChecked = statRow(p, "Rides checked", R.color.text);
         statOk = statRow(p, "Accepted", R.color.green);
         statNo = statRow(p, "Rejected", R.color.red);
 
         DemoStore s = new DemoStore(this);
         engineBtn = Ui.primary(this, "", () -> {
-            if (s.engineRunning()) s.setEngineState(DemoStore.ENGINE_STOPPED);
+            if (com.ridepromax.data.TripMode.isActive(this)) com.ridepromax.data.TripMode.end(this);   // End trip: engine back ON
+            else if (s.engineRunning()) s.setEngineState(DemoStore.ENGINE_STOPPED);
             else if (!s.canRunEngine()) {
                 Ui.toast(this, "Buy a plan to turn the engine on.");
                 closePanel();
@@ -125,6 +142,8 @@ public class FloatingBubbleService extends Service {
             fillPanel();
         });
         p.addView(engineBtn, Ui.lp(this, 12));
+        tripBtn = Ui.secondary(this, "Start trip mode", () -> { com.ridepromax.data.TripMode.start(this); fillPanel(); });
+        p.addView(tripBtn, Ui.lp(this, 8));
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(w, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
@@ -142,12 +161,15 @@ public class FloatingBubbleService extends Service {
         h.removeCallbacks(tick);
         if (panel != null) { try { wm.removeView(panel); } catch (Exception ignored) { } }
         panel = null;
-        engineBtn = null; statChecked = null; statOk = null; statNo = null;
+        engineBtn = null; tripBtn = null; tripLabel = null; statChecked = null; statOk = null; statNo = null;
     }
 
     private void fillPanel() {
         DemoStore s = new DemoStore(this);
-        if (engineBtn != null) engineBtn.setText(s.engineRunning() ? "Turn OFF" : "Turn ON");
+        boolean trip = com.ridepromax.data.TripMode.isActive(this);
+        if (engineBtn != null) engineBtn.setText(trip ? "End trip" : s.engineRunning() ? "Turn OFF" : "Turn ON");
+        if (tripBtn != null) tripBtn.setVisibility(trip ? android.view.View.GONE : android.view.View.VISIBLE);
+        if (tripLabel != null) tripLabel.setVisibility(trip ? android.view.View.VISIBLE : android.view.View.GONE);
         com.ridepromax.data.RideStats st = com.ridepromax.data.RideStats.today(this);
         if (statChecked != null) statChecked.setText(String.valueOf(st.checked));
         if (statOk != null) statOk.setText(String.valueOf(st.accepted));
@@ -157,14 +179,19 @@ public class FloatingBubbleService extends Service {
 
     private void paint() {
         if (bubble == null) return;
-        DemoStore s = new DemoStore(this);
-        int col = s.engineRunning() ? R.color.green : DemoStore.ENGINE_EMERGENCY.equals(s.engineState()) ? R.color.red : R.color.yellow;
-        if (col == lastRing) return;          // nothing changed: do not rebuild the drawable
-        lastRing = col;
+        int ring;
+        if (com.ridepromax.data.TripMode.isActive(this)) {
+            ring = TRIP_ORANGE;                                   // trip running: orange
+        } else {
+            DemoStore s = new DemoStore(this);
+            ring = getColor(s.engineRunning() ? R.color.green : DemoStore.ENGINE_EMERGENCY.equals(s.engineState()) ? R.color.red : R.color.yellow);
+        }
+        if (ring == lastRing) return;          // nothing changed: do not rebuild the drawable
+        lastRing = ring;
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.OVAL);
         d.setColor(getColor(R.color.card));
-        d.setStroke(Ui.dp(this, 3), getColor(col));
+        d.setStroke(Ui.dp(this, 3), ring);
         bubble.setBackground(d);
     }
 
@@ -202,11 +229,12 @@ public class FloatingBubbleService extends Service {
                 }
             }
         });
-        try { wm.addView(bubble, lp); } catch (Exception e) { bubble = null; stopSelf(); }
+        try { wm.addView(bubble, lp); h.removeCallbacks(ringTick); h.postDelayed(ringTick, 2000); } catch (Exception e) { bubble = null; stopSelf(); }
     }
 
     @Override
     public void onDestroy() {
+        h.removeCallbacks(ringTick);
         if (bubble != null && wm != null) { try { wm.removeView(bubble); } catch (Exception ignored) { } }
         closePanel();
         bubble = null;
