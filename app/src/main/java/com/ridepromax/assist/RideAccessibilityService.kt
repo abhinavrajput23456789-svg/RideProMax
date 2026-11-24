@@ -11,6 +11,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.ridepromax.data.DemoStore
+import com.ridepromax.data.TripMode
 import com.ridepromax.engine.Decision
 import com.ridepromax.engine.OfferGuard
 import com.ridepromax.engine.RideRequest
@@ -351,6 +352,7 @@ class RideAccessibilityService : AccessibilityService() {
                         val btns = buttons.joinToString(" | ")
                         if (acted) handler.post { announcer?.onAccepted(platformOf(rootPkg) ?: "", ride) }
                         handler.post { record(v, rootPkg, ride, acted, ms, btns) }
+                        if (acted) handler.post { startTripIfWanted() }
                         if (acted) return false
                     } else {
                         handler.post { record(v, rootPkg, ride, false, 0L, "") }
@@ -404,6 +406,21 @@ class RideAccessibilityService : AccessibilityService() {
         } catch (t: Throwable) {
             Log.e(TAG, "rule check failed, not accepting", t)
             null
+        }
+    }
+
+    /** After a successful Accept: pause the engine (Trip mode) so no second ride is picked mid-trip. */
+    private fun startTripIfWanted() {
+        try {
+            if (!TripMode.autoOn(this)) return
+            TripMode.start(this)
+            engineOn = false
+            engineCheckedAt = SystemClock.uptimeMillis()
+            // safety: a trip that is never ended by hand is closed after TripMode.MAX_MS
+            handler.postDelayed({ try { TripMode.isActive(this) } catch (t: Throwable) { } }, TripMode.MAX_MS + 2000L)
+            log("Trip mode ON, new rides paused")
+        } catch (t: Throwable) {
+            Log.w(TAG, "trip mode failed: ${t.message}")
         }
     }
 
