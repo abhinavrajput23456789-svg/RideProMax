@@ -116,6 +116,13 @@ public final class RideAnnouncer implements TextToSpeech.OnInitListener {
 
         addPlace(box, "PICKUP", r.pickupArea, r.pickupPlace, r.pickupDistance, "away");
         addPlace(box, "DROP", r.dropArea, r.dropPlace, r.distance, "trip");
+        if (com.ridepromax.data.TripMode.autoOn(ctx)) {
+            TextView trip = Ui.text(ctx, "Trip mode ON. New rides are paused. Tap the floating icon, then End trip.", 12, R.color.yellow, false);
+            trip.setTextColor(0xFFFF8A00);
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tl.topMargin = Ui.dp(ctx, 12);
+            box.addView(trip, tl);
+        }
         box.setOnClickListener(v -> hidePopup());
 
         int width = ctx.getResources().getDisplayMetrics().widthPixels - Ui.dp(ctx, 24);
@@ -171,8 +178,9 @@ public final class RideAnnouncer implements TextToSpeech.OnInitListener {
                 sb.append("ड्रॉप ");
                 if (!TextUtils.isEmpty(r.dropArea)) sb.append(r.dropArea);
                 if (r.distance > 0) sb.append(", ").append(km(r.distance)).append(" किलोमीटर");
-                sb.append("।");
+                sb.append("। ");
             }
+            if (com.ridepromax.data.TripMode.autoOn(ctx)) sb.append("ट्रिप मोड चालू।");
         } else {
             sb.append("Ride accepted. Fare ").append(money(r.fare)).append(" rupees. ");
             if (hasPick) {
@@ -185,8 +193,9 @@ public final class RideAnnouncer implements TextToSpeech.OnInitListener {
                 sb.append("Drop ");
                 if (!TextUtils.isEmpty(r.dropArea)) sb.append("at ").append(r.dropArea);
                 if (r.distance > 0) sb.append(", ").append(km(r.distance)).append(" kilometres");
-                sb.append(".");
+                sb.append(". ");
             }
+            if (com.ridepromax.data.TripMode.autoOn(ctx)) sb.append("Trip mode on.");
         }
         return sb.toString();
     }
