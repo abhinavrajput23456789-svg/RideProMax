@@ -142,6 +142,9 @@ class RideAccessibilityService : AccessibilityService() {
         private val ACCEPT_REGEX = buildRegex(ACCEPT_KEYWORDS)
         private val SWIPE_REGEX = buildRegex(SWIPE_KEYWORDS)
         private val NEGATIVE_REGEX = buildRegex(NEGATIVE_KEYWORDS)
+        /** Porter-style cards count down "Accept in 2s" and accept by themselves unless the driver presses Skip. */
+        private val ACCEPT_COUNTDOWN = Regex("accept in \\d+ ?s", RegexOption.IGNORE_CASE)
+        private val SKIP_REGEX = Regex("^(skip|स्किप|छोड़ें)", RegexOption.IGNORE_CASE)
 
         /** Latin words match on word boundaries ("accepted" is not "accept"); others by substring. */
         private fun buildRegex(words: Array<String>): Regex {
@@ -170,6 +173,9 @@ class RideAccessibilityService : AccessibilityService() {
     private var lastNotReadyAt = 0L
     private var trailingPending = false
     private var announcer: RideAnnouncer? = null
+    private var partialStartAt = 0L
+    private var partialLastAt = 0L
+    private var lastSkipAt = 0L
 
     private val retryRunnable = object : Runnable {
         override fun run() {
@@ -325,7 +331,7 @@ class RideAccessibilityService : AccessibilityService() {
                 if (rootPkg == null || !TARGET_PACKAGES.contains(rootPkg)) continue
 
                 val sb = StringBuilder(512)
-                val hit = arrayOfNulls<AccessibilityNodeInfo>(1)
+                val hit = arrayOfNulls<AccessibilityNodeInfo>(2)
                 val buttons = ArrayList<String>(8)
                 try {
                     readTree(root, sb, hit, buttons, 0)              // one pass: all text + the first Accept / swipe control
@@ -343,6 +349,15 @@ class RideAccessibilityService : AccessibilityService() {
                         continue
                     }
 
+                    // Only one distance on the card: it may still be drawing. Wait up to 0.4 s for the second one
+                    // so a half-read card (pickup taken as the trip) is never judged by the rules.
+                    if (ride.pickupDistance.isNaN() && platformOf(rootPkg) != "Uber") {
+                        val now = SystemClock.uptimeMillis()
+                        if (now - partialLastAt > 1000L) partialStartAt = now
+                        partialLastAt = now
+                        if (now - partialStartAt < 400L) { needRetry = true; continue }
+                    }
+
                     val v = decide(rootPkg, text, ride) ?: continue
                     if (v.matched) {
                         val node = hit[0]
@@ -356,9 +371,21 @@ class RideAccessibilityService : AccessibilityService() {
                         if (acted) return false
                     } else {
                         handler.post { record(v, rootPkg, ride, false, 0L, "") }
+                        // A card that counts down "Accept in 2s" accepts by itself, so a ride that does not match
+                        // the rider's rules must be skipped, otherwise the app would accept it anyway.
+                        val skipNode = hit[1]
+                        if (skipNode != null && RideAnnouncer.skipOn(this) && ACCEPT_COUNTDOWN.containsMatchIn(text)) {
+                            val now = SystemClock.uptimeMillis()
+                            if (now - lastSkipAt > 1500L) {
+                                lastSkipAt = now
+                                val ok = performAccept(skipNode)
+                                handler.post { log(if (ok) "Skip pressed (rules did not match)" else "Could not press Skip") }
+                            }
+                        }
                     }
                 } finally {
                     recycleQuietly(hit[0])
+                    recycleQuietly(hit[1])
                 }
             }
         } finally {
@@ -388,7 +415,20 @@ class RideAccessibilityService : AccessibilityService() {
 
             val extra = RideTextParser.parse(text) // vehicle / service / destination labels
             val pickup = if (!ride.pickupDistance.isNaN()) ride.pickupDistance else extra.pickupKm
-            val category = extra.category ?: "Unknown"
+            var category = extra.category ?: "Unknown"
+            var vehicle = extra.vehicle
+            var service = extra.serviceType
+            // Rapido prints the ride type on the card. Porter / Ola / Uber driver apps only offer rides for the
+            // driver's own vehicle and print no type, so "not provided" must not reject those rides.
+            if (platform != "Rapido") {
+                if (vehicle == null && rules.vehicleOn && rules.vehicles.isNotEmpty()) vehicle = rules.vehicles.first()
+                if (service == null && rules.serviceOn && rules.services.isNotEmpty()) {
+                    service = if (platform == "Porter" && rules.services.contains("Parcel")) "Parcel"
+                    else if (platform != "Porter" && rules.services.contains("Ride")) "Ride"
+                    else rules.services.first()
+                }
+                if (category == "Unknown" && rules.categoriesOn && rules.categories.isNotEmpty()) category = rules.categories.first()
+            }
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
 
             val req = RideRequest(
@@ -397,9 +437,10 @@ class RideAccessibilityService : AccessibilityService() {
                 if (ride.hasDistance()) ride.distance else Double.NaN,
                 Double.NaN, hour, false
             )
-            req.destination = extra.destination
-            req.vehicle = extra.vehicle
-            req.serviceType = extra.serviceType
+            // drop place: the label parser first, else the text read after the second distance on the card
+            req.destination = extra.destination ?: ride.dropPlace.takeIf { it.isNotEmpty() }
+            req.vehicle = vehicle
+            req.serviceType = service
 
             val decision = RuleEngine.evaluate(req, rules, true)
             Verdict(req, decision, decision.outcome == Decision.Outcome.MATCHED, extra.destination)
@@ -466,6 +507,11 @@ class RideAccessibilityService : AccessibilityService() {
             if (buttons.size < 8 && node.isClickable) {
                 val bl = (if (!ts.isNullOrBlank()) ts else ds)?.trim()
                 if (!bl.isNullOrEmpty() && bl.length <= 30) buttons.add(bl)
+            }
+
+            if (hit[1] == null && !ts.isNullOrBlank()) {
+                val sl = ts.trim()
+                if (sl.length <= 10 && SKIP_REGEX.containsMatchIn(sl)) hit[1] = AccessibilityNodeInfo.obtain(node)
             }
 
             if (hit[0] == null && (!ts.isNullOrBlank() || !ds.isNullOrBlank())) {
