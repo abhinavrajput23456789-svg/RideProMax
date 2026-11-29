@@ -32,6 +32,9 @@ public final class RideAnnouncer implements TextToSpeech.OnInitListener {
     public static boolean popupOn(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("popup", true); }
     public static boolean voiceOn(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("voice", true); }
     public static void setPopup(Context c, boolean on) { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("popup", on).apply(); }
+    /** Skip rides that do not match the rules on apps whose card accepts by itself after a countdown (default ON). */
+    public static boolean skipOn(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("skip", true); }
+    public static void setSkip(Context c, boolean on) { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("skip", on).apply(); }
     public static void setVoice(Context c, boolean on) { c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("voice", on).apply(); }
 
     private static RideAnnouncer testInstance;
