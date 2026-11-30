@@ -142,9 +142,6 @@ class RideAccessibilityService : AccessibilityService() {
         private val ACCEPT_REGEX = buildRegex(ACCEPT_KEYWORDS)
         private val SWIPE_REGEX = buildRegex(SWIPE_KEYWORDS)
         private val NEGATIVE_REGEX = buildRegex(NEGATIVE_KEYWORDS)
-        /** Porter-style cards count down "Accept in 2s" and accept by themselves unless the driver presses Skip. */
-        private val ACCEPT_COUNTDOWN = Regex("accept in \\d+ ?s", RegexOption.IGNORE_CASE)
-        private val SKIP_REGEX = Regex("^(skip|स्किप|छोड़ें)", RegexOption.IGNORE_CASE)
 
         /** Latin words match on word boundaries ("accepted" is not "accept"); others by substring. */
         private fun buildRegex(words: Array<String>): Regex {
@@ -175,7 +172,6 @@ class RideAccessibilityService : AccessibilityService() {
     private var announcer: RideAnnouncer? = null
     private var partialStartAt = 0L
     private var partialLastAt = 0L
-    private var lastSkipAt = 0L
 
     private val retryRunnable = object : Runnable {
         override fun run() {
@@ -331,7 +327,7 @@ class RideAccessibilityService : AccessibilityService() {
                 if (rootPkg == null || !TARGET_PACKAGES.contains(rootPkg)) continue
 
                 val sb = StringBuilder(512)
-                val hit = arrayOfNulls<AccessibilityNodeInfo>(2)
+                val hit = arrayOfNulls<AccessibilityNodeInfo>(1)
                 val buttons = ArrayList<String>(8)
                 try {
                     readTree(root, sb, hit, buttons, 0)              // one pass: all text + the first Accept / swipe control
@@ -371,21 +367,9 @@ class RideAccessibilityService : AccessibilityService() {
                         if (acted) return false
                     } else {
                         handler.post { record(v, rootPkg, ride, false, 0L, "") }
-                        // A card that counts down "Accept in 2s" accepts by itself, so a ride that does not match
-                        // the rider's rules must be skipped, otherwise the app would accept it anyway.
-                        val skipNode = hit[1]
-                        if (skipNode != null && RideAnnouncer.skipOn(this) && ACCEPT_COUNTDOWN.containsMatchIn(text)) {
-                            val now = SystemClock.uptimeMillis()
-                            if (now - lastSkipAt > 1500L) {
-                                lastSkipAt = now
-                                val ok = performAccept(skipNode)
-                                handler.post { log(if (ok) "Skip pressed (rules did not match)" else "Could not press Skip") }
-                            }
-                        }
                     }
                 } finally {
                     recycleQuietly(hit[0])
-                    recycleQuietly(hit[1])
                 }
             }
         } finally {
@@ -507,11 +491,6 @@ class RideAccessibilityService : AccessibilityService() {
             if (buttons.size < 8 && node.isClickable) {
                 val bl = (if (!ts.isNullOrBlank()) ts else ds)?.trim()
                 if (!bl.isNullOrEmpty() && bl.length <= 30) buttons.add(bl)
-            }
-
-            if (hit[1] == null && !ts.isNullOrBlank()) {
-                val sl = ts.trim()
-                if (sl.length <= 10 && SKIP_REGEX.containsMatchIn(sl)) hit[1] = AccessibilityNodeInfo.obtain(node)
             }
 
             if (hit[0] == null && (!ts.isNullOrBlank() || !ds.isNullOrBlank())) {
