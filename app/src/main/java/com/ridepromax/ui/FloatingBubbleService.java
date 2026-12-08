@@ -37,17 +37,28 @@ public class FloatingBubbleService extends Service {
     public static boolean canDraw(Context c) { return Settings.canDrawOverlays(c); }
 
     public static void start(Context c) {
+        c.getSharedPreferences("ridepro_bubble", Context.MODE_PRIVATE).edit().putBoolean("hidden", false).apply();
         c.startForegroundService(new Intent(c, FloatingBubbleService.class));
     }
 
     public static void stop(Context c) { c.stopService(new Intent(c, FloatingBubbleService.class)); }
 
+    /** True when the rider hid the icon with the red X while the engine was OFF. Switching the engine ON brings it back. */
+    private static boolean hiddenWhileOff(Context c, DemoStore s) {
+        android.content.SharedPreferences p = c.getSharedPreferences("ridepro_bubble", Context.MODE_PRIVATE);
+        if (!p.getBoolean("hidden", false)) return false;
+        if (s.engineRunning()) { p.edit().putBoolean("hidden", false).apply(); return false; }
+        return true;
+    }
+
     public static void refresh(Context c) {
-        if (new DemoStore(c).floatingOn() && canDraw(c)) c.startForegroundService(new Intent(c, FloatingBubbleService.class).setAction(ACTION_REFRESH));
+        DemoStore s = new DemoStore(c);
+        if (s.floatingOn() && canDraw(c) && !hiddenWhileOff(c, s)) c.startForegroundService(new Intent(c, FloatingBubbleService.class).setAction(ACTION_REFRESH));
     }
 
     public static void startIfEnabled(Context c) {
-        if (new DemoStore(c).floatingOn() && canDraw(c)) start(c);
+        DemoStore s = new DemoStore(c);
+        if (s.floatingOn() && canDraw(c) && !hiddenWhileOff(c, s)) start(c);
     }
 
     @Override public IBinder onBind(Intent i) { return null; }
@@ -75,6 +86,8 @@ public class FloatingBubbleService extends Service {
     private android.widget.Button engineBtn;
     private TextView statChecked, statOk, statNo;
     private int lastRing = -1;
+    private View closeTarget;
+    private boolean overClose;
     private android.widget.Button tripBtn;
     private TextView tripLabel;
     private static final int TRIP_ORANGE = 0xFFFF8A00;
@@ -195,6 +208,61 @@ public class FloatingBubbleService extends Service {
         bubble.setBackground(d);
     }
 
+    private void showClose() {
+        if (closeTarget != null) return;
+        int size = Ui.dp(this, 64);
+        TextView x = new TextView(this);
+        x.setText("✕");
+        x.setTextColor(0xFFFFFFFF);
+        x.setTextSize(24);
+        x.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(0xFFE53935);
+        x.setBackground(g);
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(size, size,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        lp.y = Ui.dp(this, 56);
+        x.setAlpha(0f);
+        x.setScaleX(0.6f);
+        x.setScaleY(0.6f);
+        try {
+            wm.addView(x, lp);
+            closeTarget = x;
+            x.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).start();
+        } catch (Exception e) { closeTarget = null; }
+    }
+
+    private void hideClose() {
+        if (closeTarget != null) { try { wm.removeView(closeTarget); } catch (Exception ignored) { } }
+        closeTarget = null;
+        overClose = false;
+    }
+
+    private boolean isOverClose(WindowManager.LayoutParams lp) {
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int half = Ui.dp(this, 28);
+        int bx = lp.x + half, by = lp.y + half;
+        int cx = dm.widthPixels / 2, cy = dm.heightPixels - Ui.dp(this, 56) - Ui.dp(this, 32);
+        int r = Ui.dp(this, 80);
+        return (bx - cx) * (bx - cx) + (by - cy) * (by - cy) <= r * r;
+    }
+
+    /** Dropped on the red X: hide the icon, but only while the engine is OFF (it must stay for Trip mode and the engine switch). */
+    private void dismissByX() {
+        DemoStore s = new DemoStore(this);
+        if (s.engineRunning() || com.ridepromax.data.TripMode.isActive(this)) {
+            Ui.toast(this, "Turn the engine OFF to hide the icon.");
+            return;
+        }
+        getSharedPreferences("ridepro_bubble", Context.MODE_PRIVATE).edit().putBoolean("hidden", true).apply();
+        closePanel();
+        if (bubble != null) bubble.animate().scaleX(0f).scaleY(0f).alpha(0f).setDuration(160).withEndAction(this::stopSelf).start();
+        else stopSelf();
+    }
+
     private void addBubble() {
         wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         lastRing = -1;
@@ -221,20 +289,41 @@ public class FloatingBubbleService extends Service {
                         if (Math.abs(dx) > 10 || Math.abs(dy) > 10) moved = true;
                         lp.x = startX + (int) dx; lp.y = startY + (int) dy;
                         try { wm.updateViewLayout(bubble, lp); } catch (Exception ignored) { }
+                        if (moved) {
+                            showClose();
+                            boolean over = isOverClose(lp);
+                            if (over != overClose) {
+                                overClose = over;
+                                if (closeTarget != null) closeTarget.animate().scaleX(over ? 1.25f : 1f).scaleY(over ? 1.25f : 1f).setDuration(100).start();
+                            }
+                        }
                         return true;
-                    case MotionEvent.ACTION_UP:
-                        if (!moved) togglePanel(lp);
+                    case MotionEvent.ACTION_UP: {
+                        boolean drop = moved && overClose;
+                        hideClose();
+                        if (drop) dismissByX();
+                        else if (!moved) togglePanel(lp);
+                        return true;
+                    }
+                    case MotionEvent.ACTION_CANCEL:
+                        hideClose();
                         return true;
                     default: return false;
                 }
             }
         });
-        try { wm.addView(bubble, lp); h.removeCallbacks(ringTick); h.postDelayed(ringTick, 2000); } catch (Exception e) { bubble = null; stopSelf(); }
+        try {
+            wm.addView(bubble, lp);
+            bubble.setScaleX(0f); bubble.setScaleY(0f);
+            bubble.animate().scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(new android.view.animation.OvershootInterpolator()).start();
+            h.removeCallbacks(ringTick); h.postDelayed(ringTick, 2000);
+        } catch (Exception e) { bubble = null; stopSelf(); }
     }
 
     @Override
     public void onDestroy() {
         h.removeCallbacks(ringTick);
+        hideClose();
         if (bubble != null && wm != null) { try { wm.removeView(bubble); } catch (Exception ignored) { } }
         closePanel();
         bubble = null;
