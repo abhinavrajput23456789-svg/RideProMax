@@ -273,6 +273,15 @@ final class ScreensMain {
         UpdateManager.addCard(a, root);
 
         watchTrip(a);
+        if (!com.ridepromax.assist.PermissionStatus.accessibility(c)) {
+            LinearLayout w = Ui.card(c, root);
+            w.addView(Ui.text(c, "Accessibility is OFF", 16, R.color.red, true));
+            w.addView(Ui.dim(c, "RidePro cannot read or accept rides until it is ON. Phones sometimes switch it off by themselves."), Ui.lp(c, 4));
+            w.addView(Ui.primary(c, "Turn it ON", () -> {
+                try { c.startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+                catch (Exception e) { Ui.toast(c, "Open Settings > Accessibility."); }
+            }), Ui.lp(c, 10));
+        }
         if (TripMode.isActive(c)) {
             LinearLayout k = Ui.card(c, root);
             k.setGravity(Gravity.CENTER_HORIZONTAL);
