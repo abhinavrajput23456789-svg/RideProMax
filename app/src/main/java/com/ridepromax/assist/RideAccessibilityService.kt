@@ -18,6 +18,7 @@ import com.ridepromax.engine.RideRequest
 import com.ridepromax.engine.RideRules
 import com.ridepromax.engine.RideTextParser
 import com.ridepromax.engine.RuleEngine
+import com.ridepromax.ui.FloatingBubbleService
 import com.ridepromax.ui.RideAnnouncer
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -107,6 +108,13 @@ class RideAccessibilityService : AccessibilityService() {
         private const val MIN_SCAN_GAP_MS = 40L
         private const val ACTION_COOLDOWN_MS = 2000L
 
+        /** Keep false in the public build: it writes the raw text of ride-app screens (names, addresses) to the live log. */
+        private const val DEBUG_SCREEN_TEXT = false
+        private const val MAX_TRIES = 40
+        private const val TRY_GAP_MS = 250L
+        /** "Accept in 2s": a countdown on the card; the real Accept (tap or slide) comes after it. */
+        private val COUNTDOWN_REGEX = Regex("accept\\D{0,6}\\d+\\s*(s|sec)\\b", RegexOption.IGNORE_CASE)
+
         private const val TAP_DURATION_MS = 50L
         private const val SWIPE_DURATION_MS = 300L
 
@@ -171,6 +179,14 @@ class RideAccessibilityService : AccessibilityService() {
     private var trailingPending = false
     private var announcer: RideAnnouncer? = null
     private var partialStartAt = 0L
+    private var pendingKey: String? = null
+    private var pendingRide: RideTextParser.ParsedRide? = null
+    private var pendingPlatform = ""
+    private var pendingAt = 0L
+    private var pendingTries = 0
+    private var lastTryAt = 0L
+    private var notPressedLogged = false
+    private var lastIdleLogAt = 0L
     private var partialLastAt = 0L
 
     private val retryRunnable = object : Runnable {
@@ -210,9 +226,13 @@ class RideAccessibilityService : AccessibilityService() {
         engineCheckedAt = now
         try {
             val st = store()
+            val was = engineOn
             engineOn = st.engineRunning()
             consentOk = st.consent("monitoring")
             rulesCache = st.rules()
+            if (!was && engineOn) {
+                try { FloatingBubbleService.startIfEnabled(this) } catch (t: Throwable) { }
+            }
         } catch (t: Throwable) {
             engineOn = false
         }
@@ -254,7 +274,7 @@ class RideAccessibilityService : AccessibilityService() {
             val pkg = event.packageName?.toString()
             // Do nothing (and use no battery / CPU) for other apps, and while the Engine is OFF.
             if (pkg == null || !TARGET_PACKAGES.contains(pkg)) return
-            if (!engineIsOn()) return
+            if (!engineIsOn()) { idleReason(); return }
 
             val now = SystemClock.uptimeMillis()
             if (now - lastScanAt < MIN_SCAN_GAP_MS) {
@@ -315,12 +335,14 @@ class RideAccessibilityService : AccessibilityService() {
         val t0 = SystemClock.uptimeMillis()
         val roots = collectRoots(event)
         if (roots.isEmpty()) {
+            maybeConfirm()
             val now = SystemClock.uptimeMillis()
             if (now - lastNotReadyAt > 2000L) { lastNotReadyAt = now; log("Screen not readable yet, retrying") }
             return true
         }
 
         var needRetry = false
+        var offerSeen = false
         try {
             for (root in roots) {
                 val rootPkg = root.packageName?.toString()
@@ -337,13 +359,16 @@ class RideAccessibilityService : AccessibilityService() {
                     val ride = RideTextParser.parseScreenText(text)
                     // A real offer shows a fare AND at least one distance; other screens are ignored.
                     if (!ride.hasFare() || !ride.hasDistance()) {
-                        val now = SystemClock.uptimeMillis()
-                        if (now - lastDiagAt > 2000L) {
-                            lastDiagAt = now
-                            log("Not an offer yet in $rootPkg: ${text.replace('\n', ' ').trim().take(200)}")
+                        if (DEBUG_SCREEN_TEXT) {
+                            val now = SystemClock.uptimeMillis()
+                            if (now - lastDiagAt > 2000L) {
+                                lastDiagAt = now
+                                log("Not an offer yet in $rootPkg: ${text.replace('\n', ' ').trim().take(200)}")
+                            }
                         }
                         continue
                     }
+                    offerSeen = true                                  // an offer card is on the screen right now
 
                     // Only one distance on the card: it may still be drawing. Wait up to 0.4 s for the second one
                     // so a half-read card (pickup taken as the trip) is never judged by the rules.
@@ -356,15 +381,31 @@ class RideAccessibilityService : AccessibilityService() {
 
                     val v = decide(rootPkg, text, ride) ?: continue
                     if (v.matched) {
-                        val node = hit[0]
-                        val acted = (node != null && actOn(node)) || findAndActionAcceptButton(root)
-                        if (acted) lastActionAt = SystemClock.uptimeMillis()
-                        val ms = SystemClock.uptimeMillis() - t0
-                        val btns = buttons.joinToString(" | ")
-                        if (acted) handler.post { announcer?.onAccepted(platformOf(rootPkg) ?: "", ride) }
-                        handler.post { record(v, rootPkg, ride, acted, ms, btns) }
-                        if (acted) handler.post { startTripIfWanted() }
-                        if (acted) return false
+                        val now = SystemClock.uptimeMillis()
+                        val key = "$rootPkg|${ride.fare}|${ride.pickupDistance}|${ride.distance}|${v.destination}"
+                        if (pendingKey != key) {
+                            pendingKey = key; pendingRide = ride; pendingPlatform = platformOf(rootPkg) ?: ""
+                            pendingAt = now; pendingTries = 0; lastTryAt = 0L; notPressedLogged = false
+                        }
+                        // Press at once, and keep trying every 250 ms while the same card is still there
+                        // (Porter / Ola cards count down first and then show a slider).
+                        if (pendingTries < MAX_TRIES && now - lastTryAt >= TRY_GAP_MS) {
+                            val pressed = tryAccept(hit[0], root, pendingPlatform, pendingTries)
+                            if (pressed) {
+                                val first = pendingTries == 0
+                                pendingTries++
+                                lastTryAt = SystemClock.uptimeMillis()
+                                if (first) {
+                                    val ms = lastTryAt - t0
+                                    val btns = buttons.joinToString(" | ")
+                                    handler.post { record(v, rootPkg, ride, true, ms, btns) }
+                                }
+                            } else if (!notPressedLogged && now - pendingAt > 1500L) {
+                                notPressedLogged = true
+                                val btns = buttons.joinToString(" | ")
+                                handler.post { record(v, rootPkg, ride, false, 0L, btns) }
+                            }
+                        }
                     } else {
                         handler.post { record(v, rootPkg, ride, false, 0L, "") }
                     }
@@ -375,7 +416,69 @@ class RideAccessibilityService : AccessibilityService() {
         } finally {
             for (r in roots) recycleQuietly(r)
         }
+
+        // The offer card is gone after we pressed: the ride is accepted -> popup, voice, Trip mode.
+        if (!offerSeen) maybeConfirm()
+        if (pendingKey != null) {
+            handler.removeCallbacks(confirmRunnable)
+            handler.postDelayed(confirmRunnable, 400L)
+        }
         return needRetry
+    }
+
+    private val confirmRunnable = Runnable {
+        try {
+            if (pendingKey != null && scanScreen(null)) startRetryLoop()
+        } catch (t: Throwable) {
+            Log.w(TAG, "confirm scan failed: ${t.message}")
+        }
+    }
+
+    private fun clearPending() {
+        pendingKey = null; pendingRide = null; pendingTries = 0; lastTryAt = 0L; notPressedLogged = false
+        handler.removeCallbacks(confirmRunnable)
+    }
+
+    /** After at least one real press, once the offer card has disappeared, treat the ride as accepted. */
+    private fun maybeConfirm() {
+        if (pendingKey == null) return
+        val now = SystemClock.uptimeMillis()
+        if (now - pendingAt > 25_000L) { clearPending(); return }
+        if (pendingTries >= 1 && now - lastTryAt >= 450L) {
+            val ride = pendingRide
+            val plat = pendingPlatform
+            clearPending()
+            lastActionAt = now
+            if (ride != null) handler.post { announcer?.onAccepted(plat, ride) }
+            handler.post { startTripIfWanted() }
+        }
+    }
+
+    /**
+     * One press on the Accept control. Rapido: a tap. Porter / Ola / Uber: the control may be a button or a
+     * slider, so the attempts alternate tap and slide. During a "Accept in 2s" countdown nothing is pressed.
+     */
+    private fun tryAccept(node: AccessibilityNodeInfo?, root: AccessibilityNodeInfo, platform: String, attempt: Int): Boolean {
+        if (node == null) return findAndActionAcceptButton(root)
+        val label = labelOf(node)
+        if (COUNTDOWN_REGEX.containsMatchIn(label)) return false
+        if (SWIPE_REGEX.containsMatchIn(label)) return if (attempt % 2 == 0) performSwipe(node) else performAccept(node)
+        if (platform == "Rapido") return performAccept(node)
+        return if (attempt % 2 == 0) performAccept(node) else performSwipe(node)
+    }
+
+    /** Why the service is doing nothing although a ride app is open. Logged at most every 15 s. */
+    private fun idleReason() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastIdleLogAt < 15_000L) return
+        lastIdleLogAt = now
+        val trip = getSharedPreferences("ridepro_trip", MODE_PRIVATE).getBoolean("on", false)
+        val why = when {
+            trip -> "Trip mode is ON (tap End trip)"
+            !engineOn -> "Engine is OFF"
+            else -> "Monitoring permission is OFF"
+        }
+        log("Ride app is open but RidePro is idle: $why")
     }
 
     private fun platformOf(pkg: String?): String? = when {
