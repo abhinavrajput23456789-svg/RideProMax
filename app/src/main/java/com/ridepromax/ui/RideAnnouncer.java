@@ -132,7 +132,10 @@ public final class RideAnnouncer implements TextToSpeech.OnInitListener {
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         lp.y = Ui.dp(ctx, 70);
+        box.setAlpha(0f);
+        box.setTranslationY(-Ui.dp(ctx, 40));
         wm.addView(box, lp);
+        box.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         popup = box;
         main.postDelayed(dismiss, POPUP_MS);
     }
