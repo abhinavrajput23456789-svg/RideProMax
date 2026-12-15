@@ -217,6 +217,8 @@ final class ScreensMain {
             s.setConsent("notifications", true);
             s.setEngineState(DemoStore.ENGINE_RUNNING);
             PermissionPopup.reset();
+            // engine ON brings the floating icon back, even if it was hidden with the red X while OFF
+            try { FloatingBubbleService.startIfEnabled(a); } catch (Throwable ignored) { }
         } else {
             s.setEngineState(DemoStore.ENGINE_STOPPED);
         }
