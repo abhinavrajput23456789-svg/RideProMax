@@ -54,6 +54,7 @@ public final class TripMode {
                 s.setConsent("alerts", true);
                 s.setConsent("notifications", true);
                 s.setEngineState(DemoStore.ENGINE_RUNNING);
+                try { com.ridepromax.ui.FloatingBubbleService.startIfEnabled(c); } catch (Throwable ignored) { }
             }
         } catch (Throwable ignored) { }
     }
