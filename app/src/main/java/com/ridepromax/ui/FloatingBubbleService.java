@@ -87,6 +87,7 @@ public class FloatingBubbleService extends Service {
     private TextView statChecked, statOk, statNo;
     private int lastRing = -1;
     private View closeTarget;
+    private WindowManager.LayoutParams bubbleLpRef;
     private boolean overClose;
     private android.widget.Button tripBtn;
     private TextView tripLabel;
@@ -123,7 +124,7 @@ public class FloatingBubbleService extends Service {
     }
 
     private void togglePanel(WindowManager.LayoutParams bubbleLp) {
-        if (panel != null) { closePanel(); return; }
+        if (panel != null) { closePanel(); bringToFront(); return; }
         int w = Ui.dp(this, 220);
         android.widget.LinearLayout p = new android.widget.LinearLayout(this);
         p.setOrientation(android.widget.LinearLayout.VERTICAL);
@@ -137,7 +138,15 @@ public class FloatingBubbleService extends Service {
         tripLabel.setTextColor(TRIP_ORANGE);
         tripLabel.setVisibility(android.view.View.GONE);
         p.addView(tripLabel);
-        p.addView(Ui.text(this, "Today", 16, R.color.text, true), Ui.lp(this, 6));
+        android.widget.LinearLayout head = new android.widget.LinearLayout(this);
+        head.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(Ui.text(this, "Today", 16, R.color.text, true), new android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView closeX = Ui.text(this, "✕", 18, R.color.text_dim, true);
+        closeX.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+        closeX.setOnClickListener(v -> { closePanel(); bringToFront(); });
+        head.addView(closeX);
+        p.addView(head, Ui.lp(this, 6));
         statChecked = statRow(p, "Rides checked", R.color.text);
         statOk = statRow(p, "Accepted", R.color.green);
         statNo = statRow(p, "Rejected", R.color.red);
@@ -161,7 +170,22 @@ public class FloatingBubbleService extends Service {
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(w, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
-        lp.x = Math.max(0, bubbleLp.x); lp.y = bubbleLp.y + Ui.dp(this, 62);
+        // Place the panel under the icon; if there is no room (icon low on the screen) put it above the icon, and
+        // always keep it fully on the screen so every button can be reached.
+        p.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED));
+        int ph = p.getMeasuredHeight();
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int bsz = Ui.dp(this, 56), gap = Ui.dp(this, 8), edge = Ui.dp(this, 8);
+        int topSafe = Ui.dp(this, 32), bottomSafe = Ui.dp(this, 56);
+        lp.x = Math.max(edge, Math.min(bubbleLp.x, dm.widthPixels - w - edge));
+        int below = bubbleLp.y + bsz + gap;
+        if (below + ph <= dm.heightPixels - bottomSafe) {
+            lp.y = below;
+        } else {
+            int above = bubbleLp.y - ph - gap;
+            lp.y = above >= topSafe ? above : Math.max(topSafe, dm.heightPixels - bottomSafe - ph);
+        }
         try {
             wm.addView(p, lp);
             panel = p;
@@ -206,6 +230,17 @@ public class FloatingBubbleService extends Service {
         d.setColor(getColor(R.color.card));
         d.setStroke(Ui.dp(this, 3), ring);
         bubble.setBackground(d);
+    }
+
+    /** Re-adds the icon so it sits above other floating windows (the newest overlay is on top). */
+    private void bringToFront() {
+        h.post(() -> {
+            if (bubble == null || bubbleLpRef == null || closeTarget != null) return;
+            try {
+                wm.removeView(bubble);
+                wm.addView(bubble, bubbleLpRef);
+            } catch (Exception ignored) { }
+        });
     }
 
     private void showClose() {
@@ -278,6 +313,7 @@ public class FloatingBubbleService extends Service {
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.x = 0;
         lp.y = Ui.dp(this, 200);
+        bubbleLpRef = lp;
         bubble.setOnTouchListener(new View.OnTouchListener() {
             int startX, startY; float touchX, touchY; boolean moved;
             @Override public boolean onTouch(View v, MotionEvent e) {
@@ -287,7 +323,10 @@ public class FloatingBubbleService extends Service {
                     case MotionEvent.ACTION_MOVE:
                         float dx = e.getRawX() - touchX, dy = e.getRawY() - touchY;
                         if (Math.abs(dx) > 10 || Math.abs(dy) > 10) moved = true;
-                        lp.x = startX + (int) dx; lp.y = startY + (int) dy;
+                        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                        int bs = Ui.dp(FloatingBubbleService.this, 56);
+                        lp.x = Math.max(0, Math.min(startX + (int) dx, dm.widthPixels - bs));
+                        lp.y = Math.max(0, Math.min(startY + (int) dy, dm.heightPixels - bs - Ui.dp(FloatingBubbleService.this, 24)));
                         try { wm.updateViewLayout(bubble, lp); } catch (Exception ignored) { }
                         if (moved) {
                             showClose();
