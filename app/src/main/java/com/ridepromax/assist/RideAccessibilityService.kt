@@ -258,6 +258,7 @@ class RideAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        Diag.connectedAt = System.currentTimeMillis()
         announcer = try { RideAnnouncer(this) } catch (t: Throwable) { null }
         log("Service connected and watching")
     }
@@ -274,6 +275,7 @@ class RideAccessibilityService : AccessibilityService() {
             val pkg = event.packageName?.toString()
             // Do nothing (and use no battery / CPU) for other apps, and while the Engine is OFF.
             if (pkg == null || !TARGET_PACKAGES.contains(pkg)) return
+            Diag.event(pkg)
             if (!engineIsOn()) { idleReason(); return }
 
             val now = SystemClock.uptimeMillis()
@@ -353,6 +355,7 @@ class RideAccessibilityService : AccessibilityService() {
                 val buttons = ArrayList<String>(8)
                 try {
                     readTree(root, sb, hit, buttons, 0)              // one pass: all text + the first Accept / swipe control
+                    Diag.scan(rootPkg, sb.length)
                     if (sb.isEmpty()) { needRetry = true; continue }
 
                     val text = sb.toString()
@@ -369,6 +372,7 @@ class RideAccessibilityService : AccessibilityService() {
                         continue
                     }
                     offerSeen = true                                  // an offer card is on the screen right now
+                    Diag.lastOfferAt = System.currentTimeMillis()
 
                     // Only one distance on the card: it may still be drawing. Wait up to 0.4 s for the second one
                     // so a half-read card (pickup taken as the trip) is never judged by the rules.
@@ -395,6 +399,7 @@ class RideAccessibilityService : AccessibilityService() {
                                 val first = pendingTries == 0
                                 pendingTries++
                                 lastTryAt = SystemClock.uptimeMillis()
+                                Diag.lastPressAt = System.currentTimeMillis()
                                 if (first) {
                                     val ms = lastTryAt - t0
                                     val btns = buttons.joinToString(" | ")
@@ -591,9 +596,11 @@ class RideAccessibilityService : AccessibilityService() {
             if (!ts.isNullOrBlank()) sb.append(ts).append(' ')
             if (!ds.isNullOrBlank() && ds != ts) sb.append(ds).append(' ')
 
-            if (buttons.size < 8 && node.isClickable) {
+            if (buttons.size < 8 && (node.isClickable || node.isLongClickable || node.className?.toString()?.contains("Seek", true) == true)) {
                 val bl = (if (!ts.isNullOrBlank()) ts else ds)?.trim()
-                if (!bl.isNullOrEmpty() && bl.length <= 30) buttons.add(bl)
+                val cls = node.className?.toString()?.substringAfterLast('.') ?: ""
+                if (!bl.isNullOrEmpty() && bl.length <= 30) buttons.add("$bl [$cls]")
+                else if (cls.contains("Seek", true) || cls.contains("Slid", true)) buttons.add("[$cls]")
             }
 
             if (hit[0] == null && (!ts.isNullOrBlank() || !ds.isNullOrBlank())) {

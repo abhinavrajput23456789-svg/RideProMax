@@ -342,6 +342,7 @@ final class ScreensMain {
 
         addTodayAndGuides(a, root);
         addLiveLog(a, root);
+        SetupCheck.addCard(a, root);
 
         Ui.menuRow(c, root, R.drawable.ic_rules, "Edit my rules", () -> a.reset(14));
         Ui.menuRow(c, root, R.drawable.ic_history, "Ride history", () -> a.go(25));
