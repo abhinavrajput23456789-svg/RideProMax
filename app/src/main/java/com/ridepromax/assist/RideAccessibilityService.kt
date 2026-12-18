@@ -859,25 +859,6 @@ class RideAccessibilityService : AccessibilityService() {
         return ok
     }
 
-    private fun dispatchTap(x: Float, y: Float): Boolean {
-        return try {
-            val path = Path().apply { moveTo(x, y) }
-            val stroke = GestureDescription.StrokeDescription(path, 0L, TAP_DURATION_MS)
-            dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
-        } catch (t: Throwable) {
-            Log.w(TAG, "tap failed: ${t.message}")
-            false
-        }
-    }
-
-    private fun isUsable(rect: Rect): Boolean {
-        val dm = resources.displayMetrics
-        return !rect.isEmpty &&
-            rect.width() > 0 && rect.height() > 0 &&
-            rect.centerX() in 1 until dm.widthPixels &&
-            rect.centerY() in 1 until dm.heightPixels
-    }
-
     @Suppress("DEPRECATION")
     private fun recycleQuietly(node: AccessibilityNodeInfo?) {
         try { node?.recycle() } catch (_: Throwable) { }
