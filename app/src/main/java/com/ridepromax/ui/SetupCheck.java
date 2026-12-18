@@ -77,6 +77,21 @@ final class SetupCheck {
         k.addView(Ui.dim(c, last), Ui.lp(c, 6));
         rep.append(last).append('\n');
 
+        String dec = Diag.lastDecisionAt > 0 ? "Last decision (" + Diag.ago(Diag.lastDecisionAt) + "): " + Diag.lastDecision : "Last decision: none yet";
+        k.addView(Ui.dim(c, dec), Ui.lp(c, 4));
+        rep.append(dec).append('\n');
+        String tgt = "Pressed as Accept: " + (Diag.lastPressTarget.isEmpty() ? "nothing yet" : Diag.lastPressTarget);
+        k.addView(Ui.dim(c, tgt), Ui.lp(c, 4));
+        rep.append(tgt).append('\n');
+        String route = "Press route: " + (Diag.lastRoute.isEmpty() ? "none yet" : Diag.lastRoute);
+        k.addView(Ui.dim(c, route), Ui.lp(c, 4));
+        rep.append(route).append('\n');
+        if (!Diag.lastButtons.isEmpty()) {
+            String bt = "No Accept control found. Controls on the card: " + Diag.lastButtons;
+            k.addView(Ui.dim(c, bt), Ui.lp(c, 4));
+            rep.append(bt).append('\n');
+        }
+
         final String report = rep.toString();
         k.addView(Ui.secondary(c, "Copy report", () -> {
             try {

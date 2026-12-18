@@ -150,7 +150,10 @@ public final class RideTextParser {
             "(?:" + CUR + "\\s*)?" + AMT + "\\s*\\)?\\s*" + TIP_WORDS, CI);
 
     private static final String DIST_UNIT =
-            "(?:kilometers?|kilometres?|kms?|किलोमीटर|कि\\.?\\s?मी\\.?|किमी|कीमी)";
+            "(?:kilometers?|kilometres?|kms?|किलोमीटर|कि\\.?\\s?मी\\.?|किमी|कीमी"
+            + "|ಕಿಲೋಮೀಟರ್|ಕಿ\\.?\\s?ಮೀ\\.?|కిలోమీటర్|కి\\.?\\s?మీ\\.?|கிலோமீட்டர்|கி\\.?\\s?மீ\\.?"
+            + "|কিলোমিটার|কি\\.?\\s?মি\\.?|કિલોમીટર|કિ\\.?\\s?મી\\.?|കിലോമീറ്റർ|കി\\.?\\s?മീ\\.?"
+            + "|ਕਿਲੋਮੀਟਰ|ਕਿ\\.?\\s?ਮੀ\\.?|କିଲୋମିଟର|କି\\.?\\s?ମି\\.?)";
     private static final Pattern DISTANCE = Pattern.compile(
             "(?<![0-9.,])" + AMT + "\\s*" + DIST_UNIT + "(?![A-Za-z])", CI);
 
@@ -328,12 +331,12 @@ public final class RideTextParser {
         return r.length() > 40 ? r.substring(0, 40) : r;
     }
 
-    /** Converts Devanagari digits (०-९) to ASCII so "१० किमी" parses like "10 km". */
+    /** Converts digits of any Indian script (and Arabic-Indic digits) to ASCII, so "१०", "௧௦" and "10" read the same. */
     private static String normalizeDigits(String s) {
         StringBuilder sb = new StringBuilder(s.length());
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
-            if (c >= '\u0966' && c <= '\u096F') sb.append((char) ('0' + (c - '\u0966')));
+            if (c > 127 && Character.isDigit(c)) sb.append((char) ('0' + Character.digit(c, 10)));
             else sb.append(c);
         }
         return sb.toString();

@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.ridepromax.data.DemoStore
@@ -400,6 +401,7 @@ class RideAccessibilityService : AccessibilityService() {
                                 pendingTries++
                                 lastTryAt = SystemClock.uptimeMillis()
                                 Diag.lastPressAt = System.currentTimeMillis()
+                                Diag.lastPressTarget = hit[0]?.let { labelOf(it) } ?: "(search)"
                                 if (first) {
                                     val ms = lastTryAt - t0
                                     val btns = buttons.joinToString(" | ")
@@ -464,7 +466,11 @@ class RideAccessibilityService : AccessibilityService() {
      * slider, so the attempts alternate tap and slide. During a "Accept in 2s" countdown nothing is pressed.
      */
     private fun tryAccept(node: AccessibilityNodeInfo?, root: AccessibilityNodeInfo, platform: String, attempt: Int): Boolean {
-        if (node == null) return findAndActionAcceptButton(root)
+        if (node == null) {
+            val found = findAndActionAcceptButton(root)
+            if (!found) Diag.lastRoute = "no Accept control found on the card"
+            return found
+        }
         val label = labelOf(node)
         if (COUNTDOWN_REGEX.containsMatchIn(label)) return false
         if (SWIPE_REGEX.containsMatchIn(label)) return if (attempt % 2 == 0) performSwipe(node) else performAccept(node)
@@ -560,6 +566,9 @@ class RideAccessibilityService : AccessibilityService() {
     /** History, stats and live log. Runs after the Accept press, once per distinct offer. */
     private fun record(v: Verdict, pkg: String, ride: RideTextParser.ParsedRide, acted: Boolean, ms: Long, buttons: String) {
         try {
+            Diag.lastDecision = "${v.decision.outcome} ${v.decision.reasonText()}".trim()
+            Diag.lastDecisionAt = System.currentTimeMillis()
+            if (v.matched && !acted) Diag.lastButtons = buttons
             val key = "$pkg|${ride.fare}|${ride.pickupDistance}|${ride.distance}|${v.destination}"
             val now = System.currentTimeMillis()
             if (guard.admit(key, now, now) != OfferGuard.Verdict.OK) return
@@ -609,7 +618,14 @@ class RideAccessibilityService : AccessibilityService() {
                     !NEGATIVE_REGEX.containsMatchIn(label) &&
                     (SWIPE_REGEX.containsMatchIn(label) || ACCEPT_REGEX.containsMatchIn(label))
                 ) {
-                    hit[0] = AccessibilityNodeInfo.obtain(node)
+                    hit[0] = AccessibilityNodeInfo(node)
+                }
+            }
+
+            if (hit[0] == null && node.isClickable) {
+                val vid = node.viewIdResourceName?.lowercase()
+                if (vid != null && vid.contains("accept") && !NEGATIVE_REGEX.containsMatchIn(vid)) {
+                    hit[0] = AccessibilityNodeInfo(node)
                 }
             }
 
@@ -746,6 +762,7 @@ class RideAccessibilityService : AccessibilityService() {
     private fun performAccept(node: AccessibilityNodeInfo): Boolean {
         try {
             if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                Diag.lastRoute = "node click"
                 log("Clicked node directly")
                 return true
             }
@@ -759,6 +776,7 @@ class RideAccessibilityService : AccessibilityService() {
             val next: AccessibilityNodeInfo? = try { current.parent } catch (t: Throwable) { null }
             try {
                 if (current.isClickable && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    Diag.lastRoute = "parent click"
                     log("Clicked parent container")
                     recycleQuietly(current)
                     recycleQuietly(next)
@@ -773,10 +791,12 @@ class RideAccessibilityService : AccessibilityService() {
         }
         recycleQuietly(current)
 
+        Diag.lastRoute = "no clickable control on the node or its parents"
         val rect = Rect()
-        try { node.getBoundsInScreen(rect) } catch (t: Throwable) { return false }
+        try { node.getBoundsInScreen(rect) } catch (t: Throwable) { Diag.lastRoute = "bounds unreadable"; return false }
         if (isUsable(rect)) {
             val ok = dispatchTap(rect.centerX().toFloat(), rect.centerY().toFloat())
+            Diag.lastRoute = if (ok) "tap by coordinates" else "tap refused by Android (gesture not allowed)"
             if (ok) log("Tapped by coordinates")
             return ok
         }
@@ -805,6 +825,38 @@ class RideAccessibilityService : AccessibilityService() {
             Log.w(TAG, "swipe failed: ${t.message}")
             false
         }
+    }
+
+    private fun dispatchTap(x: Float, y: Float): Boolean {
+        return try {
+            val path = Path().apply { moveTo(x, y) }
+            val stroke = GestureDescription.StrokeDescription(path, 0L, TAP_DURATION_MS)
+            dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        } catch (t: Throwable) {
+            Log.w(TAG, "tap failed: ${t.message}")
+            false
+        }
+    }
+
+    /** Real screen size: the larger of the display metrics and the window metrics (they can differ on some phones). */
+    private fun screenSize(): IntArray {
+        val dm = resources.displayMetrics
+        var w = dm.widthPixels
+        var h = dm.heightPixels
+        try {
+            val b = getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+            w = maxOf(w, b.width())
+            h = maxOf(h, b.height())
+        } catch (t: Throwable) { }
+        return intArrayOf(w, h)
+    }
+
+    private fun isUsable(rect: Rect): Boolean {
+        val sz = screenSize()
+        val ok = !rect.isEmpty && rect.width() > 0 && rect.height() > 0 &&
+            rect.centerX() in 0 until sz[0] && rect.centerY() in 0 until sz[1]
+        if (!ok) Diag.lastRoute = "bounds unusable rect=${rect.toShortString()} screen=${sz[0]}x${sz[1]}"
+        return ok
     }
 
     private fun dispatchTap(x: Float, y: Float): Boolean {

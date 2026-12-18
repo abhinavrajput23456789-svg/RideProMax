@@ -13,6 +13,15 @@ public final class Diag {
     public static volatile long connectedAt;
     public static volatile long lastOfferAt;
     public static volatile long lastPressAt;
+    /** Last rule decision, e.g. "MATCHED" or "REJECTED Trip 7.2 km is below minimum 10 km" (no names or addresses). */
+    public static volatile String lastDecision = "";
+    public static volatile long lastDecisionAt;
+    /** Labels of the clickable controls when a matching ride had no Accept control, e.g. "Call [Button] | Help [Button]". */
+    public static volatile String lastButtons = "";
+    /** Label (or "(search)") of the control that was last pressed as Accept. */
+    public static volatile String lastPressTarget = "";
+    /** How the last press went: "node click", "parent click", "tap by coordinates", or why it failed. */
+    public static volatile String lastRoute = "";
 
     private static final ConcurrentHashMap<String, long[]> SEEN = new ConcurrentHashMap<>(); // pkg -> {lastEventAt, lastScanAt, lastTextLen}
 
