@@ -2,6 +2,7 @@ package com.ridepromax.ui;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -52,6 +53,8 @@ final class HomeVideo {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Set<String> BROKEN = new HashSet<>();                 // links that failed to play this session
+    private static final Set<String> FALLBACK = new HashSet<>();               // YouTube links that cannot be embedded
+    private static boolean ytReady;
     private static final WeakHashMap<ScreenActivity, Boolean> OBSERVED = new WeakHashMap<>();
 
     private static View player;            // the view that is moved into the Home slot
@@ -115,8 +118,11 @@ final class HomeVideo {
 
     private static String savedUrl(Context c) {
         String u = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "");
-        u = u == null ? "" : u.trim();
-        return u.startsWith("https://") ? u : "";
+        u = u == null ? "" : u.trim().replace(" ", "");
+        if (u.isEmpty()) return "";
+        if (u.startsWith("http://")) u = "https://" + u.substring(7);
+        else if (!u.startsWith("https://")) u = "https://" + u;
+        return u;
     }
 
     // ------------------------------------------------------------------ server link
@@ -143,6 +149,7 @@ final class HomeVideo {
 
     private static View build(ScreenActivity a, String url) {
         try {
+            if (FALLBACK.contains(url)) return buildFallback(a, url);
             if (DIRECT.matcher(url).matches()) return buildDirect(a, url);
             Matcher m = YT_ID.matcher(url);
             if (m.find()) return buildYoutube(a, url, m.group(1));
@@ -178,6 +185,32 @@ final class HomeVideo {
         return box;
     }
 
+    /** YouTube refused to play this video inside the app (the owner switched embedding off): a tap opens it in YouTube. */
+    private static View buildFallback(ScreenActivity a, String url) {
+        FrameLayout box = new FrameLayout(a);
+        box.setBackgroundColor(0xFF111111);
+        TextView t = new TextView(a);
+        t.setText("▶  Watch guide video");
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(18);
+        t.setGravity(Gravity.CENTER);
+        box.addView(t, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        box.setOnClickListener(v -> {
+            try { a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            catch (Throwable ignored) { }
+        });
+        return box;
+    }
+
+    /** The embedded player reported an error or never got ready: switch the slot to the "open in YouTube" card. */
+    private static void failYoutube(String url) {
+        FALLBACK.add(url);
+        MAIN.post(() -> {
+            releasePlayer();
+            if (currentSlot != null && currentSlot.getContext() instanceof ScreenActivity) show((ScreenActivity) currentSlot.getContext(), currentSlot);
+        });
+    }
+
     /** A YouTube link, played in a small embedded player. If YouTube refuses to embed it, the slot disappears. */
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     private static View buildYoutube(ScreenActivity a, String url, String id) {
@@ -195,18 +228,19 @@ final class HomeVideo {
                 return r.isForMainFrame();     // the page itself can never be sent to YouTube's website
             }
         });
+        ytReady = false;
         w.addJavascriptInterface(new Object() {
-            @JavascriptInterface public void onError(int code) {
-                BROKEN.add(url);
-                MAIN.post(HomeVideo::hideNow);
-            }
+            @JavascriptInterface public void onError(int code) { failYoutube(url); }
+            @JavascriptInterface public void onReady() { ytReady = true; }
         }, "Android");
+        final WebView self = w;
+        MAIN.postDelayed(() -> { if (webRef == self && !ytReady) failYoutube(url); }, 9000L);
         String html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
                 + "<body style='margin:0;background:#000'><div id='p' style='width:100vw;height:100vh'></div>"
                 + "<script src='https://www.youtube.com/iframe_api'></script>"
                 + "<script>function onYouTubeIframeAPIReady(){new YT.Player('p',{videoId:'" + id + "',width:'100%',height:'100%',"
                 + "playerVars:{playsinline:1,rel:0,modestbranding:1,iv_load_policy:3,fs:0,controls:1},"
-                + "events:{onError:function(e){Android.onError(e.data);}}});}</script></body></html>";
+                + "events:{onReady:function(){Android.onReady();},onError:function(e){Android.onError(e.data);}}});}</script></body></html>";
         w.loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "utf-8", null);
         webRef = w;
         return w;
