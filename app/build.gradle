@@ -14,7 +14,7 @@ android {
         targetSdk 36
         // Every GitHub build gets a higher number automatically (the run number), so the app can tell
         // that a newer build exists. On your own computer it stays 1.
-        def buildNo = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        def buildNo = 200 + (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
         versionCode buildNo
         versionName "1.0.${buildNo}"
     }
