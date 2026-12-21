@@ -77,6 +77,11 @@ public class VideosActivity extends AppCompatActivity {
         heroTitle.setVisibility(videos.get(selected).title.isEmpty() ? View.GONE : View.VISIBLE);
         root.addView(heroTitle);
 
+        for (HomeVideo.V x : videos) {
+            if (x.ytId != null) HomeVideo.checkEmbeddable(x.ytId, () -> {
+                if (!isFinishing() && !isDestroyed() && listBox != null) renderList();
+            });
+        }
         if (videos.size() > 1) {
             listBox = new LinearLayout(this);
             listBox.setOrientation(LinearLayout.VERTICAL);
@@ -119,9 +124,16 @@ public class VideosActivity extends AppCompatActivity {
             pic.addView(play, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             card.addView(pic, new LinearLayout.LayoutParams(Ui.dp(this, 128), Ui.dp(this, 72)));
 
-            TextView title = Ui.text(this, v.title.isEmpty() ? "Video " + (i + 1) : v.title, 15, R.color.text, i == selected);
-            title.setPadding(Ui.dp(this, 12), 0, 0, 0);
-            card.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setPadding(Ui.dp(this, 12), 0, 0, 0);
+            texts.addView(Ui.text(this, v.title.isEmpty() ? "Video " + (i + 1) : v.title, 15, R.color.text, i == selected));
+            if (v.ytId != null && Boolean.FALSE.equals(HomeVideo.embeddable(v.ytId))) {
+                TextView tag = Ui.text(this, "▶ Opens in YouTube", 12, R.color.red, false);
+                tag.setPadding(0, Ui.dp(this, 4), 0, 0);
+                texts.addView(tag);
+            }
+            card.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             card.setOnClickListener(x -> {
                 selected = idx;

@@ -19,6 +19,7 @@ import com.ridepromax.data.DemoStore;
 import android.content.Intent;
 import com.ridepromax.data.FreeRides;
 import com.ridepromax.data.RideStats;
+import com.ridepromax.data.StateReporter;
 import com.ridepromax.data.TripMode;
 import com.ridepromax.engine.RideRules;
 import com.ridepromax.data.Fb;
@@ -277,6 +278,7 @@ final class ScreensMain {
 
         watchTrip(a);
         FreeRides.sync(c);
+        StateReporter.report(c);
         if (!com.ridepromax.assist.PermissionStatus.accessibility(c)) {
             LinearLayout w = Ui.card(c, root);
             w.addView(Ui.text(c, "Accessibility is OFF", 16, R.color.red, true));

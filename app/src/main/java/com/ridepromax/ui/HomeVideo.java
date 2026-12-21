@@ -37,6 +37,8 @@ import com.ridepromax.R;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.WeakHashMap;
@@ -67,6 +69,8 @@ final class HomeVideo {
     private static final WeakHashMap<AppCompatActivity, Boolean> OBSERVED = new WeakHashMap<>();
 
     private static long fetchedAt;
+    /** YouTube video id -> can it be shown inside the app? (the owner can switch embedding off) */
+    private static final ConcurrentHashMap<String, Boolean> EMBED = new ConcurrentHashMap<>();
 
     // ------------------------------------------------------------------ data
 
@@ -144,6 +148,29 @@ final class HomeVideo {
         return h;
     }
 
+    static Boolean embeddable(String id) { return id == null ? null : EMBED.get(id); }
+
+    /** Asks YouTube whether the video may be shown inside other apps (embedding switched off answers 401/403). */
+    static void checkEmbeddable(final String id, final Runnable done) {
+        if (id == null || EMBED.containsKey(id)) return;
+        IO.execute(() -> {
+            boolean ok;
+            try {
+                String q = URLEncoder.encode("https://www.youtube.com/watch?v=" + id, "UTF-8");
+                HttpURLConnection cn = (HttpURLConnection) new URL("https://www.youtube.com/oembed?format=json&url=" + q).openConnection();
+                cn.setConnectTimeout(6000);
+                cn.setReadTimeout(6000);
+                int code = cn.getResponseCode();
+                cn.disconnect();
+                ok = !(code == 401 || code == 403 || code == 404);
+            } catch (Throwable e) {
+                return;                      // offline: unknown, the player is simply tried
+            }
+            EMBED.put(id, ok);
+            if (done != null) MAIN.post(done);
+        });
+    }
+
     static Hero newHero(AppCompatActivity a) {
         Hero h = new Hero(a);
         register(a, h);
@@ -155,6 +182,8 @@ final class HomeVideo {
         V cur;
         final ImageView thumb;
         final TextView playBtn;
+        final TextView ytBadge;
+        boolean redirectMode;
         View player;
         WebView web;
         VideoView vv;
@@ -182,6 +211,19 @@ final class HomeVideo {
             playBtn.setBackground(pb);
             int s = Ui.dp(a, 64);
             addView(playBtn, new LayoutParams(s, s, Gravity.CENTER));
+            ytBadge = new TextView(a);
+            ytBadge.setText("Watch on YouTube");
+            ytBadge.setTextColor(Color.WHITE);
+            ytBadge.setTextSize(12);
+            ytBadge.setPadding(Ui.dp(a, 10), Ui.dp(a, 5), Ui.dp(a, 10), Ui.dp(a, 5));
+            GradientDrawable bb = new GradientDrawable();
+            bb.setColor(0xCC000000);
+            bb.setCornerRadius(Ui.dp(a, 12));
+            ytBadge.setBackground(bb);
+            LayoutParams bl = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+            bl.setMargins(Ui.dp(a, 12), 0, 0, Ui.dp(a, 12));
+            addView(ytBadge, bl);
+            ytBadge.setVisibility(View.GONE);
             setOnClickListener(v -> onTap());
         }
 
@@ -200,6 +242,35 @@ final class HomeVideo {
             playBtn.setVisibility(View.VISIBLE);
             if (!v.thumb.isEmpty()) loadThumb(v.thumb, thumb);
             else thumb.setImageDrawable(null);
+            if (v.ytId != null && embeddable(v.ytId) == null) checkEmbeddable(v.ytId, this::updateMode);
+            updateMode();
+        }
+
+        /** A video that cannot play inside the app gets a YouTube-style red button and a "Watch on YouTube" label. */
+        void updateMode() {
+            redirectMode = cur != null && cur.ytId != null && Boolean.FALSE.equals(embeddable(cur.ytId));
+            ytBadge.setVisibility(redirectMode ? View.VISIBLE : View.GONE);
+            GradientDrawable pb = new GradientDrawable();
+            if (redirectMode) {
+                pb.setColor(0xFFFF0000);
+                pb.setCornerRadius(Ui.dp(act, 14));
+                playBtn.setLayoutParams(new LayoutParams(Ui.dp(act, 72), Ui.dp(act, 50), Gravity.CENTER));
+            } else {
+                pb.setShape(GradientDrawable.OVAL);
+                pb.setColor(0xA0000000);
+                playBtn.setLayoutParams(new LayoutParams(Ui.dp(act, 64), Ui.dp(act, 64), Gravity.CENTER));
+            }
+            playBtn.setBackground(pb);
+        }
+
+        /** Opens the video straight in the YouTube app (or the browser when the app is not installed). */
+        private void openYoutube(String id) {
+            try {
+                act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:" + id)));
+            } catch (Throwable e) {
+                try { act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=" + id))); }
+                catch (Throwable ignored) { }
+            }
         }
 
         private void onTap() {
@@ -213,6 +284,7 @@ final class HomeVideo {
 
         void play() {
             if (cur == null) return;
+            if (redirectMode && cur.ytId != null) { openYoutube(cur.ytId); return; }
             stopPlayer();
             if (cur.direct) startDirect();
             else if (cur.ytId != null) startYoutube();
@@ -268,13 +340,15 @@ final class HomeVideo {
             MAIN.postDelayed(() -> { if (web == w && !ready) fail(); }, 9000L);
         }
 
-        /** The video could not be played inside the app (for example embedding is switched off): open it in YouTube instead. */
+        /** The video could not be played inside the app: remember it, show the YouTube button, and open YouTube. */
         void fail() {
-            String url = cur == null ? null : cur.url;
+            String id = cur == null ? null : cur.ytId;
+            if (id != null) EMBED.put(id, Boolean.FALSE);
             stopPlayer();
             thumb.setVisibility(View.VISIBLE);
             playBtn.setVisibility(View.VISIBLE);
-            if (url != null) { try { act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) { } }
+            updateMode();
+            if (id != null) openYoutube(id);
         }
 
         void stopPlayer() {
