@@ -11,6 +11,13 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ScrollView;
+import androidx.activity.OnBackPressedCallback;
+import java.util.WeakHashMap;
 import androidx.core.content.FileProvider;
 import androidx.core.content.pm.PackageInfoCompat;
 
@@ -45,6 +52,7 @@ public final class UpdateManager {
         String url = "";
         String notes = "";
         String sha256 = "";
+        String video = "";
         boolean force;
     }
 
@@ -89,6 +97,7 @@ public final class UpdateManager {
 
     private static void fill(ScreenActivity a, LinearLayout box, Info info) {
         final Context c = a;
+        if (info.force) showBlocking(a, info);       // important update: full screen as soon as the app opens
         box.removeAllViews();
         LinearLayout k = Ui.card(c, box);
         k.addView(Ui.text(c, info.force ? "Update required" : "Update available", 16, info.force ? R.color.red : R.color.yellow, true));
@@ -96,6 +105,10 @@ public final class UpdateManager {
         k.addView(Ui.dim(c, "New " + v + " is ready."), Ui.lp(c, 2));
         if (!info.notes.isEmpty()) k.addView(Ui.dim(c, info.notes), Ui.lp(c, 6));
 
+        if (!info.video.isEmpty()) {
+            View vid = HomeVideo.heroFor(a, info.video);
+            if (vid != null) k.addView(vid, Ui.lp(c, 8));
+        }
         final TextView st = Ui.text(c, downloading ? ("Downloading " + progress + "%") : status, 13, R.color.text_dim, false);
         k.addView(st, Ui.lp(c, 6));
 
@@ -103,6 +116,61 @@ public final class UpdateManager {
         b.setEnabled(!downloading);
         b.setOnClickListener(x -> start(a, info, b, st));
         k.addView(b, Ui.lp(c, 10));
+    }
+
+    // ------------------------------------------------------------------ important update (full screen)
+
+    private static final WeakHashMap<ScreenActivity, View> BLOCKING = new WeakHashMap<>();
+
+    /** Covers the whole screen until the rider updates. The back button is switched off while it is shown. */
+    private static void showBlocking(final ScreenActivity a, final Info info) {
+        if (BLOCKING.containsKey(a)) return;
+        final Context c = a;
+        ViewGroup host = (ViewGroup) a.findViewById(android.R.id.content);
+        if (host == null) return;
+
+        ScrollView sv = new ScrollView(c);
+        sv.setBackgroundColor(Ui.col(c, R.color.bg));
+        sv.setFillViewport(true);
+        sv.setClickable(true);
+
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        int pad = Ui.dp(c, 24);
+        col.setPadding(pad, Ui.dp(c, 72), pad, pad);
+
+        col.addView(Ui.icon(c, R.drawable.ic_star, 64, R.color.yellow));
+        TextView t = Ui.text(c, "Important update", 24, R.color.text, true);
+        t.setGravity(Gravity.CENTER);
+        col.addView(t, Ui.lp(c, 14));
+        String v = info.name.isEmpty() ? ("Build " + info.code) : ("Version " + info.name);
+        TextView vd = Ui.dim(c, v + " is ready. Please update to keep using RidePro.");
+        vd.setGravity(Gravity.CENTER);
+        col.addView(vd, Ui.lp(c, 6));
+        if (!info.notes.isEmpty()) {
+            TextView n = Ui.dim(c, info.notes);
+            n.setGravity(Gravity.CENTER);
+            col.addView(n, Ui.lp(c, 12));
+        }
+        if (!info.video.isEmpty()) {
+            View vid = HomeVideo.heroFor(a, info.video);
+            if (vid != null) col.addView(vid, Ui.lp(c, 16));
+        }
+        final TextView st = Ui.text(c, downloading ? ("Downloading " + progress + "%") : status, 13, R.color.text_dim, false);
+        st.setGravity(Gravity.CENTER);
+        col.addView(st, Ui.lp(c, 14));
+        final Button b = Ui.primary(c, downloading ? "Downloading..." : "Update now", () -> { });
+        b.setEnabled(!downloading);
+        b.setOnClickListener(x -> start(a, info, b, st));
+        col.addView(b, Ui.lp(c, 10));
+
+        sv.addView(col, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        host.addView(sv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        BLOCKING.put(a, sv);
+        a.getOnBackPressedDispatcher().addCallback(a, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() { /* the important update cannot be skipped */ }
+        });
     }
 
     // ------------------------------------------------------------------ flow
@@ -227,6 +295,7 @@ public final class UpdateManager {
         i.url = str(d.get("update_apk_url")).trim();
         i.notes = str(d.get("update_notes")).trim();
         i.sha256 = str(d.get("update_sha256")).trim();
+        i.video = str(d.get("update_video_url")).trim();
         Object f = d.get("update_force");
         i.force = f instanceof Number ? ((Number) f).intValue() == 1 : Boolean.TRUE.equals(f);
         return i.code > 0 ? i : null;

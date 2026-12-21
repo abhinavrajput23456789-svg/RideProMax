@@ -12,9 +12,12 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.ridepromax.data.DemoStore
+import com.ridepromax.data.Fb
+import com.ridepromax.data.FreeRides
 import com.ridepromax.data.TripMode
 import com.ridepromax.engine.Decision
 import com.ridepromax.engine.OfferGuard
+import com.ridepromax.engine.PlaceMatch
 import com.ridepromax.engine.RideRequest
 import com.ridepromax.engine.RideRules
 import com.ridepromax.engine.RideTextParser
@@ -458,6 +461,11 @@ class RideAccessibilityService : AccessibilityService() {
             lastActionAt = now
             if (ride != null) handler.post { announcer?.onAccepted(plat, ride) }
             handler.post { startTripIfWanted() }
+            // a real accepted ride: counts for the referrer's reward and uses one free ride (riders without a plan)
+            handler.post {
+                try { Fb.onMatched() } catch (t: Throwable) { }
+                try { FreeRides.consume(this) } catch (t: Throwable) { }
+            }
         }
     }
 
@@ -536,12 +544,40 @@ class RideAccessibilityService : AccessibilityService() {
                 Double.NaN, hour, false
             )
             // drop place: the label parser first, else the text read after the second distance on the card
-            req.destination = extra.destination ?: ride.dropPlace.takeIf { it.isNotEmpty() }
+            req.destination = ride.dropPlace.takeIf { it.isNotEmpty() } ?: extra.destination
             req.vehicle = vehicle
             req.serviceType = service
 
-            val decision = RuleEngine.evaluate(req, rules, true)
-            Verdict(req, decision, decision.outcome == Decision.Outcome.MATCHED, extra.destination)
+            // The engine checks everything except the place lists; those are checked below with sound-alike matching,
+            // so "Vidhyadhar Nagar" also catches "Vidyadhar Nagar" and a Hindi spelling.
+            val avoidWas = rules.avoidOn
+            val destWas = rules.destinationOn
+            val base = try {
+                rules.avoidOn = false
+                rules.destinationOn = false
+                RuleEngine.evaluate(req, rules, true)
+            } finally {
+                rules.avoidOn = avoidWas
+                rules.destinationOn = destWas
+            }
+            var decision = base
+            if (base.outcome == Decision.Outcome.MATCHED) {
+                val dest = req.destination ?: ""
+                if (avoidWas && rules.avoidWords.isNotEmpty()) {
+                    // if the drop could not be read, look at the whole card for an avoided place
+                    val hay = if (dest.isNotEmpty()) dest else text
+                    val hit = rules.avoidWords.firstOrNull { it.isNotBlank() && PlaceMatch.matches(hay, it) }
+                    if (hit != null) decision = Decision(Decision.Outcome.REJECTED, listOf("Drop is in a place you avoid: $hit"), base.evalNanos)
+                }
+                if (decision === base && destWas && rules.destinationWords.isNotEmpty()) {
+                    if (dest.isEmpty()) {
+                        decision = Decision(Decision.Outcome.REJECTED, listOf("Destination not provided"), base.evalNanos)
+                    } else if (rules.destinationWords.none { it.isNotBlank() && PlaceMatch.matches(dest, it) }) {
+                        decision = Decision(Decision.Outcome.REJECTED, listOf("Drop place is not in your preferred places"), base.evalNanos)
+                    }
+                }
+            }
+            Verdict(req, decision, decision.outcome == Decision.Outcome.MATCHED, req.destination)
         } catch (t: Throwable) {
             Log.e(TAG, "rule check failed, not accepting", t)
             null

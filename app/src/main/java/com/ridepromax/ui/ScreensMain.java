@@ -17,6 +17,7 @@ import androidx.appcompat.widget.SwitchCompat;
 import com.ridepromax.R;
 import com.ridepromax.data.DemoStore;
 import android.content.Intent;
+import com.ridepromax.data.FreeRides;
 import com.ridepromax.data.RideStats;
 import com.ridepromax.data.TripMode;
 import com.ridepromax.engine.RideRules;
@@ -211,7 +212,7 @@ final class ScreensMain {
     static void setEngine(ScreenActivity a, boolean on) {
         DemoStore s = a.store;
         if (on) {
-            if (!s.canRunEngine()) { Ui.toast(a, "Buy a plan to turn the engine on."); a.go(39); return; }
+            if (!FreeRides.canRun(a, s)) { Ui.toast(a, "Buy a plan to turn the engine on."); a.go(39); return; }
             s.setConsent("monitoring", true);
             s.setConsent("alerts", true);
             s.setConsent("notifications", true);
@@ -236,7 +237,7 @@ final class ScreensMain {
             if (err != null || a.isFinishing() || a.isDestroyed()) return;
             if (Boolean.FALSE.equals(ok)) { AuthFlow.logout(a); return; }
             boolean active = s.planActive();
-            if (!active && s.engineRunning() && s.engineRequiresPlan()) s.setEngineState(DemoStore.ENGINE_STOPPED);
+            if (!active && s.engineRunning() && s.engineRequiresPlan() && !FreeRides.hasLeft(a)) s.setEngineState(DemoStore.ENGINE_STOPPED);
             String sig = active + s.planName() + s.planEnds();
             if (!sig.equals(lastPlanSig) && a.screenId == 10) { lastPlanSig = sig; a.render(); }
             lastPlanSig = sig;
@@ -275,6 +276,7 @@ final class ScreensMain {
         UpdateManager.addCard(a, root);
 
         watchTrip(a);
+        FreeRides.sync(c);
         if (!com.ridepromax.assist.PermissionStatus.accessibility(c)) {
             LinearLayout w = Ui.card(c, root);
             w.addView(Ui.text(c, "Accessibility is OFF", 16, R.color.red, true));
@@ -298,7 +300,7 @@ final class ScreensMain {
             d.setGravity(Gravity.CENTER);
             k.addView(d, Ui.lp(c, 4));
             k.addView(Ui.primary(c, "End trip", () -> { TripMode.end(c); a.render(); }), Ui.lp(c, 14));
-        } else if (!s.canRunEngine()) {
+        } else if (!FreeRides.canRun(c, s)) {
             LinearLayout k = Ui.card(c, root);
             k.setGravity(Gravity.CENTER_HORIZONTAL);
             k.addView(Ui.icon(c, R.drawable.ic_star, 44, R.color.yellow));
@@ -329,6 +331,7 @@ final class ScreensMain {
             sl.topMargin = Ui.dp(c, 16); sl.bottomMargin = Ui.dp(c, 6);
             k.addView(sw, sl);
             if (!s.planName().isEmpty()) k.addView(Ui.dim(c, "Plan: " + s.planName() + (s.planEnds().isEmpty() ? "" : " · until " + s.planEnds().split(" ")[0])), Ui.lp(c, 10));
+            if (!s.planActive() && FreeRides.left(c) > 0) k.addView(Ui.dim(c, "Free rides left: " + FreeRides.left(c)), Ui.lp(c, 6));
             if (on) k.addView(Ui.secondary(c, "Start trip mode", () -> { TripMode.start(c); a.render(); }), Ui.lp(c, 10));
         }
 
@@ -373,7 +376,9 @@ final class ScreensMain {
         SwitchCompat tripSw = Ui.toggle(c, an, "Go to Trip mode after accepting", TripMode.autoOn(c));
         tripSw.setOnCheckedChangeListener((v, on) -> TripMode.setAuto(c, on));
         an.addView(Ui.secondary(c, "Test voice", () -> RideAnnouncer.testVoice(c)), Ui.lp(c, 8));
-        HomeVideo.attach(a, root);   // guide video, right here on Home; hidden when no link is set
+        // guide videos have their own screen; the row appears only when the admin has added at least one video
+        HomeVideo.refreshConfig(c, () -> { if (!a.isFinishing() && !a.isDestroyed()) a.render(); });
+        if (HomeVideo.hasVideos(c)) Ui.menuRow(c, root, R.drawable.ic_star, "Guide videos", () -> a.startActivity(new Intent(a, VideosActivity.class)));
     }
 
     private static void addLiveLog(ScreenActivity a, LinearLayout root) {

@@ -49,7 +49,7 @@ public final class TripMode {
         prefs(c).edit().putBoolean("on", false).apply();
         try {
             DemoStore s = new DemoStore(c);
-            if (!s.engineRunning() && s.canRunEngine()) {
+            if (!s.engineRunning() && FreeRides.canRun(c, s)) {
                 s.setConsent("monitoring", true);
                 s.setConsent("alerts", true);
                 s.setConsent("notifications", true);

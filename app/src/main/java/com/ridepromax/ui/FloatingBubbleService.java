@@ -155,7 +155,7 @@ public class FloatingBubbleService extends Service {
         engineBtn = Ui.primary(this, "", () -> {
             if (com.ridepromax.data.TripMode.isActive(this)) com.ridepromax.data.TripMode.end(this);   // End trip: engine back ON
             else if (s.engineRunning()) s.setEngineState(DemoStore.ENGINE_STOPPED);
-            else if (!s.canRunEngine()) {
+            else if (!com.ridepromax.data.FreeRides.canRun(this, s)) {
                 Ui.toast(this, "Buy a plan to turn the engine on.");
                 closePanel();
                 startActivity(new Intent(this, ScreenActivity.class).putExtra(ScreenActivity.EXTRA_ID, 39).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
