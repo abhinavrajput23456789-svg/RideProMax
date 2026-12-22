@@ -12,8 +12,8 @@ android {
         applicationId 'com.ridepromax.app'
         minSdk 30
         targetSdk 36
-        // Every GitHub build gets a higher number automatically (the run number), so the app can tell
-        // that a newer build exists. On your own computer it stays 1.
+        // Every GitHub build gets a higher number automatically (200 + the run number), so it always installs over the
+        // existing app (the installed app is 1.0.2xx) and the app can tell that a newer build exists.
         def buildNo = 200 + (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
         versionCode buildNo
         versionName "1.0.${buildNo}"
