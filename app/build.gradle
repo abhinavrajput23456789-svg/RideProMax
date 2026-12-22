@@ -16,7 +16,7 @@ android {
         // existing app (the installed app is 1.0.2xx) and the app can tell that a newer build exists.
         def buildNo = 200 + (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
         versionCode buildNo
-        versionName "1.0.${buildNo}"
+        versionName "2.0.${System.getenv('GITHUB_RUN_NUMBER') ?: '5'}"
     }
 
     // One fixed signing key for every build. Without this, GitHub makes a new random key each time and
