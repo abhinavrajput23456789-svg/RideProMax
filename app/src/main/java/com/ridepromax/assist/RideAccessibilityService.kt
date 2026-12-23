@@ -109,13 +109,16 @@ class RideAccessibilityService : AccessibilityService() {
 
         private const val RETRY_INTERVAL_MS = 50L
         private const val MAX_RETRIES = 40
-        private const val MIN_SCAN_GAP_MS = 40L
+        private const val MIN_SCAN_GAP_MS = 20L
         private const val ACTION_COOLDOWN_MS = 2000L
 
         /** Keep false in the public build: it writes the raw text of ride-app screens (names, addresses) to the live log. */
         private const val DEBUG_SCREEN_TEXT = false
-        private const val MAX_TRIES = 40
-        private const val TRY_GAP_MS = 250L
+        private const val MAX_TRIES = 80
+        private const val TRY_GAP_MS = 120L
+        /** A new gesture cancels the running one, so a slide gets time to finish. */
+        private const val SWIPE_GAP_MS = 500L
+        private const val HEARTBEAT_MS = 250L
         /** "Accept in 2s": a countdown on the card; the real Accept (tap or slide) comes after it. */
         private val COUNTDOWN_REGEX = Regex("accept\\D{0,6}\\d+\\s*(s|sec)\\b", RegexOption.IGNORE_CASE)
 
@@ -193,6 +196,26 @@ class RideAccessibilityService : AccessibilityService() {
     private var lastIdleLogAt = 0L
     private var partialLastAt = 0L
 
+    /** Reads the ride-app windows 4 times a second even when the app sends no "screen changed" event. */
+    private val heartbeat = object : Runnable {
+        override fun run() {
+            try {
+                if (engineIsOn() && SystemClock.uptimeMillis() - lastScanAt >= HEARTBEAT_MS) {
+                    val roots = collectRootsSlow()
+                    val rideApp = roots.any { TARGET_PACKAGES.contains(it.packageName?.toString()) }
+                    for (r in roots) recycleQuietly(r)
+                    if (rideApp) {
+                        lastScanAt = SystemClock.uptimeMillis()
+                        if (scanScreen(null)) startRetryLoop()
+                    }
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "heartbeat failed: ${t.message}")
+            }
+            handler.postDelayed(this, HEARTBEAT_MS)
+        }
+    }
+
     private val retryRunnable = object : Runnable {
         override fun run() {
             retryCount++
@@ -265,6 +288,8 @@ class RideAccessibilityService : AccessibilityService() {
         Diag.connectedAt = System.currentTimeMillis()
         announcer = try { RideAnnouncer(this) } catch (t: Throwable) { null }
         log("Service connected and watching")
+        handler.removeCallbacks(heartbeat)
+        handler.postDelayed(heartbeat, HEARTBEAT_MS)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -384,7 +409,7 @@ class RideAccessibilityService : AccessibilityService() {
                         val now = SystemClock.uptimeMillis()
                         if (now - partialLastAt > 1000L) partialStartAt = now
                         partialLastAt = now
-                        if (now - partialStartAt < 400L) { needRetry = true; continue }
+                        if (now - partialStartAt < 200L) { needRetry = true; continue }
                     }
 
                     val v = decide(rootPkg, text, ride) ?: continue
@@ -397,7 +422,9 @@ class RideAccessibilityService : AccessibilityService() {
                         }
                         // Press at once, and keep trying every 250 ms while the same card is still there
                         // (Porter / Ola cards count down first and then show a slider).
-                        if (pendingTries < MAX_TRIES && now - lastTryAt >= TRY_GAP_MS) {
+                        val slider = hit[0]?.let { SWIPE_REGEX.containsMatchIn(labelOf(it)) } == true
+                        val gap = if (slider || pendingPlatform != "Rapido") SWIPE_GAP_MS else TRY_GAP_MS
+                        if (pendingTries < MAX_TRIES && now - lastTryAt >= gap) {
                             val pressed = tryAccept(hit[0], root, pendingPlatform, pendingTries)
                             if (pressed) {
                                 val first = pendingTries == 0
@@ -481,7 +508,7 @@ class RideAccessibilityService : AccessibilityService() {
         }
         val label = labelOf(node)
         if (COUNTDOWN_REGEX.containsMatchIn(label)) return false
-        if (SWIPE_REGEX.containsMatchIn(label)) return if (attempt % 2 == 0) performSwipe(node) else performAccept(node)
+        if (SWIPE_REGEX.containsMatchIn(label)) return performSwipe(node)
         if (platform == "Rapido") return performAccept(node)
         return if (attempt % 2 == 0) performAccept(node) else performSwipe(node)
     }
@@ -648,7 +675,8 @@ class RideAccessibilityService : AccessibilityService() {
                 else if (cls.contains("Seek", true) || cls.contains("Slid", true)) buttons.add("[$cls]")
             }
 
-            if (hit[0] == null && (!ts.isNullOrBlank() || !ds.isNullOrBlank())) {
+            val slideHere = SWIPE_REGEX.containsMatchIn("${ts ?: ""} ${ds ?: ""}")
+            if ((hit[0] == null || (slideHere && !SWIPE_REGEX.containsMatchIn(labelOf(hit[0]!!)))) && (!ts.isNullOrBlank() || !ds.isNullOrBlank())) {
                 val label = ((ts ?: "") + " " + (ds ?: "")).trim().lowercase()
                 if (label.isNotEmpty() && label.length <= MAX_LABEL_LENGTH &&
                     !NEGATIVE_REGEX.containsMatchIn(label) &&
@@ -845,8 +873,9 @@ class RideAccessibilityService : AccessibilityService() {
         try { node.getBoundsInScreen(rect) } catch (t: Throwable) { return false }
         if (!isUsable(rect)) return false
 
-        val startX = rect.left + rect.width() * 0.10f
-        val endX = rect.left + rect.width() * 0.90f
+        val screenW = screenSize()[0]
+        val startX = screenW * 0.14f
+        val endX = screenW * 0.95f
         val y = rect.centerY().toFloat()
         return try {
             val path = Path().apply {
