@@ -57,6 +57,7 @@ dependencies {
     implementation 'com.razorpay:checkout:1.6.40'   // Razorpay payment screen
     implementation platform('com.google.firebase:firebase-bom:33.7.0')
     implementation 'com.google.firebase:firebase-auth'
+    implementation 'com.google.firebase:firebase-messaging'
     implementation 'com.google.firebase:firebase-firestore'
     testImplementation 'junit:junit:4.13.2'
 }

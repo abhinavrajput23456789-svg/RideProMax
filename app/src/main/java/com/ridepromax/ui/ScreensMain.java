@@ -231,6 +231,7 @@ final class ScreensMain {
         DemoStore s = a.store;
         if (!s.loggedIn()) return;
         Fb.touch();
+        com.ridepromax.assist.PushService.sync();
         // paid but the app was closed before it could confirm: ask the server now, then reload the plan
         if (com.ridepromax.data.Pay.hasPendingOrder(a)) com.ridepromax.data.Pay.recover(a, (r, e) -> {
             if (r != null && r.optBoolean("activated") && !a.isFinishing() && !a.isDestroyed()) refreshPlan(a);
