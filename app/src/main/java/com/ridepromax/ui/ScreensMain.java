@@ -39,7 +39,7 @@ final class ScreensMain {
 
     static boolean handles(int id) {
         return id == 1 || id == 2 || id == 6 || id == 7 || id == 8 || id == 10 || id == 14 || id == 32 || id == 34
-                || id == 39 || id == 48 || id == 57 || id == 58;
+                || id == 39 || id == 40 || id == 48 || id == 57 || id == 58;
     }
 
     static void build(ScreenActivity a, int id, LinearLayout root) {
@@ -54,6 +54,7 @@ final class ScreensMain {
             case 32: wallet(a, root); break;
             case 34: refer(a, root); break;
             case 39: ServerScreens.plans(a, root); break;
+            case 40: ServerScreens.subscription(a, root); break;
             case 48: profile(a, root); break;
             case 57: legal(a, root, "terms"); break;
             case 58: legal(a, root, "privacy"); break;

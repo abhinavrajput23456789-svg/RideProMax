@@ -17,6 +17,8 @@ import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /** Screens that read or write Firebase data: plans, plan request, notifications, tickets, referral history. */
@@ -50,9 +52,20 @@ final class ServerScreens {
                 k.addView(Ui.text(c, a.store.planName(), 18, R.color.green, true), Ui.lp(c, 2));
                 k.addView(Ui.dim(c, "Valid until " + a.store.planEnds()), Ui.lp(c, 2));
             }
+            int activeDays = 0;
+            if (a.store.planActive()) for (int i = 0; i < arr.length(); i++) {
+                JSONObject p = arr.optJSONObject(i);
+                if (p != null && a.store.planName().equals(p.optString("name"))) activeDays = Math.max(activeDays, p.optInt("duration_days"));
+            }
+            int bigger = 0;
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject p = arr.optJSONObject(i);
-                if (p == null) continue;
+                if (p != null && p.optInt("duration_days") > activeDays) bigger++;
+            }
+            if (a.store.planActive()) Ui.add(root, Ui.text(c, bigger > 0 ? "Upgrade your plan" : "You have our biggest plan", 16, R.color.text, true), 14);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject p = arr.optJSONObject(i);
+                if (p == null || p.optInt("duration_days") <= activeDays) continue;
                 double price = p.optDouble("price", 0);
                 double disc = p.optDouble("discount_percent", 0);
                 LinearLayout k = Ui.card(c, root);
@@ -178,8 +191,7 @@ final class ServerScreens {
                 @Override public void fail(int code, String description) {
                     if (gone(a)) return;
                     busy[0] = false; setPay(btn, false, label);
-                    Pay.forgetOrder(c);
-                    say(c, msg, code == 2 ? "Payment cancelled. Nothing was charged." : "Payment failed. If money was deducted, your bank returns it automatically.", true);
+                    say(c, msg, code == 2 ? "Payment cancelled. If money was deducted, open this page again and press Check my payment." : "Payment failed. If money was deducted, your bank returns it automatically.", true);
                 }
             };
             try {
@@ -235,12 +247,43 @@ final class ServerScreens {
         LinearLayout k = Ui.card(c, root);
         k.addView(Ui.text(c, "Current plan", 14, R.color.text_dim, false));
         if (a.store.planActive()) {
-            k.addView(Ui.text(c, a.store.planName(), 20, R.color.green, true), Ui.lp(c, 2));
-            Ui.kv(c, k, "Valid until", a.store.planEnds());
+            k.addView(Ui.text(c, a.store.planName(), 24, R.color.green, true), Ui.lp(c, 2));
+            Ui.kv(c, k, "Status", "Active");
+            String ends = a.store.planEnds(), nice = ends, left = "";
+            try {
+                Date d = new SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(ends);
+                nice = date(d.getTime());
+                long days = Math.max(0, (long) Math.ceil((d.getTime() + 86400000L - System.currentTimeMillis()) / 86400000.0) - 1);
+                left = days == 0 ? "Ends today" : days + (days == 1 ? " day" : " days");
+            } catch (Exception ignored) { }
+            Ui.kv(c, k, "Valid until", nice);
+            if (!left.isEmpty()) Ui.kv(c, k, "Time left", left);
+            k.addView(Ui.primary(c, "Upgrade plan", () -> a.go(39)), Ui.lp(c, 12));
         } else {
             k.addView(Ui.text(c, "No active plan", 18, R.color.text, true), Ui.lp(c, 2));
             k.addView(Ui.primary(c, "See plans", () -> a.reset(39)), Ui.lp(c, 10));
         }
+        final String before = a.store.planName() + a.store.planEnds() + a.store.planActive();
+        Fb.refreshPlan(c, (v, er) -> {
+            if (!gone(a) && !before.equals(a.store.planName() + a.store.planEnds() + a.store.planActive())) a.render();
+        });
+        final LinearLayout paid = new LinearLayout(c);
+        paid.setOrientation(LinearLayout.VERTICAL);
+        root.addView(paid);
+        Fb.myPayments((arr, err) -> {
+            if (gone(a) || err != null || arr == null || arr.length() == 0) return;
+            paid.addView(Ui.text(c, "Payment history", 16, R.color.text, true), Ui.lp(c, 14));
+            List<JSONObject> list = new ArrayList<>();
+            for (int i = 0; i < arr.length(); i++) list.add(arr.optJSONObject(i));
+            list.sort((x, y) -> Long.compare(y.optLong("created_ms"), x.optLong("created_ms")));
+            for (JSONObject r : list) {
+                LinearLayout q = Ui.card(c, paid);
+                q.addView(Ui.text(c, r.optString("plan_name"), 15, R.color.text, true));
+                Ui.kv(c, q, "Amount", money(r.optDouble("amount", 0)));
+                Ui.kv(c, q, "Paid on", date(r.optLong("created_ms")));
+                if ("test".equals(r.optString("mode"))) Ui.kv(c, q, "Mode", "Test");
+            }
+        });
         TextView ld = loading(c, root);
         Fb.myPlanRequests((arr, err) -> {
             if (gone(a)) return;

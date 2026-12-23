@@ -325,6 +325,16 @@ public final class Fb {
         });
     }
 
+    /** Online payments of this rider (written by the payment server). */
+    public static void myPayments(Cb<JSONArray> cb) {
+        String uid = uid();
+        if (uid == null) { cb.done(null, "Please log in."); return; }
+        db().collection("payments").whereEqualTo("uid", uid).get().addOnCompleteListener(t -> {
+            if (!t.isSuccessful()) { cb.done(null, msg(t.getException())); return; }
+            cb.done(docs(t.getResult()), null);
+        });
+    }
+
     // ------------------------------------------------------------------ referrals
     public static void myReferrals(Cb<JSONArray> cb) {
         String uid = uid();
