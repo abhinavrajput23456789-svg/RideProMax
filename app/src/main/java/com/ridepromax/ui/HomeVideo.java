@@ -77,6 +77,7 @@ final class HomeVideo {
     static final class V {
         final String title, url, thumb, ytId;
         final boolean direct;
+        boolean external;
         V(String title, String url, String thumb) {
             this.title = title;
             this.url = url;
@@ -103,7 +104,7 @@ final class HomeVideo {
         if (raw != null) {
             for (String line : raw.split("\\r?\\n")) {
                 String l = line.trim();
-                if (l.isEmpty() || out.size() >= 30) continue;
+                if (l.isEmpty() || out.size() >= 100) continue;
                 String title = "", url, thumb = "";
                 if (l.contains("|")) {
                     String[] p = l.split("\\|");
@@ -115,7 +116,8 @@ final class HomeVideo {
                 url = normalize(url);
                 if (url.isEmpty()) continue;
                 V v = new V(title, url, thumb);
-                if (v.ytId == null && !v.direct) continue;          // not a video link we can play
+                v.external = (l.contains("|") && l.split("\\|").length > 3 && l.split("\\|")[3].trim().equalsIgnoreCase("external"))
+                        || (v.ytId == null && !v.direct);   // other platforms can only open outside
                 out.add(v);
             }
         }
@@ -284,6 +286,10 @@ final class HomeVideo {
 
         void play() {
             if (cur == null) return;
+            if (cur.external) {
+                try { act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(cur.url))); } catch (Throwable ignored) { }
+                return;
+            }
             if (redirectMode && cur.ytId != null) { openYoutube(cur.ytId); return; }
             stopPlayer();
             if (cur.direct) startDirect();

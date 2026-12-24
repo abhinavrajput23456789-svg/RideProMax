@@ -304,10 +304,11 @@ final class ServerScreens {
     static void notifications(ScreenActivity a, LinearLayout root) {
         Context c = a;
         TextView ld = loading(c, root);
-        Fb.notifications((arr, err) -> {
+        Fb.notifications((db, err) -> {
             if (gone(a)) return;
             root.removeView(ld);
-            if (err != null) { Ui.card(c, root).addView(Ui.body(c, err)); return; }
+            final org.json.JSONArray arr = db == null ? new org.json.JSONArray() : db;
+            com.ridepromax.assist.PushService.addSaved(c, arr);
             if (arr.length() == 0) { Ui.card(c, root).addView(Ui.body(c, "No notifications yet.")); return; }
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject n = arr.optJSONObject(i);

@@ -19,17 +19,16 @@ import com.ridepromax.engine.RideRequest;
 
 /** Match alert. Tapping it OPENS the official driver app; the rider presses Accept there. */
 public final class AlertNotifier {
-    private static final String CHANNEL = "ride_match_live";
+    private static final String CHANNEL = "ride_match_live_v2";
     private AlertNotifier() {}
 
     public static int matched(Context c, RideRequest r, String pkg) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "Ride matches", NotificationManager.IMPORTANCE_HIGH);
+            ch.setSound(com.ridepromax.assist.PushService.tone(c), new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build());
             ch.setDescription("A ride matches your rules. Open the ride app and accept it yourself.");
             ch.enableVibration(true);
-            ch.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
-                    new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build());
             nm.createNotificationChannel(ch);
         }
         Intent launch = c.getPackageManager().getLaunchIntentForPackage(pkg);

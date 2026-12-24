@@ -24,7 +24,7 @@ import com.ridepromax.engine.RideRequest;
  * in the ride app by hand. Nothing here touches another app.
  */
 final class MatchAlert {
-    private static final String CHANNEL = "ride_match";
+    private static final String CHANNEL = "ride_match_v2";
     private static final int REQ_NOTIF = 4401;
 
     private MatchAlert() {}
@@ -39,10 +39,9 @@ final class MatchAlert {
         NotificationManager nm = (NotificationManager) a.getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "Ride matches", NotificationManager.IMPORTANCE_HIGH);
+            ch.setSound(com.ridepromax.assist.PushService.tone(a), new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build());
             ch.setDescription("Alerts when a ride matches your rules");
             ch.enableVibration(true);
-            ch.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
-                    new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build());
             nm.createNotificationChannel(ch);
         }
         String text = r.platform + " · " + r.category + " · ₹" + Math.round(r.fare) + " · pickup " + r.pickupKm + " km";
