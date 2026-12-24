@@ -74,7 +74,7 @@ public class PushService extends FirebaseMessagingService {
         PendingIntent pi = PendingIntent.getActivity(this, id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         nm.notify(id, new NotificationCompat.Builder(this, "ridepro_push_v2")
                 .setSound(tone(this))
-                .setSmallIcon(R.drawable.ic_stat_bolt).setContentTitle(title).setContentText(body)
+                .setSmallIcon(R.drawable.ic_stat_rider).setColor(0xFF14204A).setLargeIcon(android.graphics.BitmapFactory.decodeResource(getResources(), R.drawable.notif_large)).setContentTitle(title).setContentText(body)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
                 .setContentIntent(pi).setAutoCancel(true).build());
     }

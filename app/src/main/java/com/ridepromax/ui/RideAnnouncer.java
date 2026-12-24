@@ -105,7 +105,7 @@ public final class RideAnnouncer implements TextToSpeech.OnInitListener {
         LinearLayout head = new LinearLayout(ctx);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView ok = Ui.text(ctx, "✓ Ride accepted", 16, R.color.green, true);
+        TextView ok = Ui.text(ctx, "✓ " + Lang.word(Lang.get(ctx), 0), 16, R.color.green, true);
         head.addView(ok, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         head.addView(Ui.text(ctx, "₹" + money(r.fare), 26, R.color.yellow, true));
         box.addView(head);
@@ -114,8 +114,8 @@ public final class RideAnnouncer implements TextToSpeech.OnInitListener {
         if (r.tip > 0) sub += (sub.isEmpty() ? "" : "  ·  ") + "₹" + money(r.baseFare) + " + ₹" + money(r.tip) + " extra";
         if (!sub.isEmpty()) box.addView(Ui.text(ctx, sub, 13, R.color.text_dim, false));
 
-        addPlace(box, "PICKUP", r.pickupArea, r.pickupPlace, r.pickupDistance, "away");
-        addPlace(box, "DROP", r.dropArea, r.dropPlace, r.distance, "trip");
+        addPlace(box, Lang.word(Lang.get(ctx), 1), r.pickupArea, r.pickupPlace, r.pickupDistance, "away");
+        addPlace(box, Lang.word(Lang.get(ctx), 2), r.dropArea, r.dropPlace, r.distance, "trip");
         if (com.ridepromax.data.TripMode.autoOn(ctx)) {
             TextView trip = Ui.text(ctx, "Trip mode ON. New rides are paused. Tap the floating icon, then End trip.", 12, R.color.yellow, false);
             trip.setTextColor(0xFFFF8A00);
@@ -166,6 +166,12 @@ public final class RideAnnouncer implements TextToSpeech.OnInitListener {
     // ------------------------------------------------------------------ voice
 
     private String buildSpeech(RideTextParser.ParsedRide r) {
+        String chosen = Lang.get(ctx);
+        if (!chosen.isEmpty()) {
+            // no voice installed for that language: speak English
+            if (tts != null && ttsReady && tts.isLanguageAvailable(new Locale(chosen, "IN")) < TextToSpeech.LANG_AVAILABLE) chosen = "en";
+            return Lang.speech(chosen, r);
+        }
         boolean hasPick = !TextUtils.isEmpty(r.pickupArea) || (!Double.isNaN(r.pickupDistance) && r.pickupDistance > 0);
         boolean hasDrop = !TextUtils.isEmpty(r.dropArea) || r.distance > 0;
         StringBuilder sb = new StringBuilder();
@@ -250,6 +256,10 @@ public final class RideAnnouncer implements TextToSpeech.OnInitListener {
     private void speak(String text) {
         if (text == null || text.isEmpty()) return;
         if (!ttsReady || tts == null) { pendingSpeech = text; return; }
+        try {
+            String l = Lang.get(ctx);
+            if (!l.isEmpty()) tts.setLanguage(new Locale(l, "IN"));
+        } catch (Throwable ignored) { }
         try { tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ride"); } catch (Throwable ignored) { }
     }
 

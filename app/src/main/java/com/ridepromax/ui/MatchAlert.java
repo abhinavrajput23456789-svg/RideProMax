@@ -46,7 +46,7 @@ final class MatchAlert {
         }
         String text = r.platform + " · " + r.category + " · ₹" + Math.round(r.fare) + " · pickup " + r.pickupKm + " km";
         NotificationCompat.Builder b = new NotificationCompat.Builder(a, CHANNEL)
-                .setSmallIcon(R.drawable.ic_stat_bolt)
+                .setSmallIcon(R.drawable.ic_stat_rider).setColor(0xFF14204A)
                 .setContentTitle("Ride matches your rules")
                 .setContentText(text + (r.simulated ? " (test ride)" : " — accept it in the ride app"))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)

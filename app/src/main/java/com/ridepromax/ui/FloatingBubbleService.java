@@ -70,7 +70,7 @@ public class FloatingBubbleService extends Service {
             nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Floating icon", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, ScreenActivity.class)
                 .putExtra(ScreenActivity.EXTRA_ID, 10).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_stat_bolt)
+        Notification n = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_stat_rider).setColor(0xFF14204A)
                 .setContentTitle("RidePro floating icon is on").setContentText("Tap to open RidePro.")
                 .setContentIntent(open).setOngoing(true).build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(7001, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);

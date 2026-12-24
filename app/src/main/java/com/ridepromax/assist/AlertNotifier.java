@@ -37,7 +37,7 @@ public final class AlertNotifier {
         String fare = Double.isNaN(r.fare) ? "fare n/a" : "₹" + Math.round(r.fare);
         String pick = Double.isNaN(r.pickupKm) ? "" : " · pickup " + r.pickupKm + " km";
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, CHANNEL)
-                .setSmallIcon(R.drawable.ic_stat_bolt)
+                .setSmallIcon(R.drawable.ic_stat_rider).setColor(0xFF14204A)
                 .setContentTitle(r.platform + " ride matches your rules")
                 .setContentText(r.category + " · " + fare + pick + " — tap to open " + r.platform + " and accept")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)

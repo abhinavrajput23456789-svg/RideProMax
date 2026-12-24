@@ -167,6 +167,7 @@ public class ScreenActivity extends AppCompatActivity implements com.razorpay.Pa
         content = root;
         Screens.build(this, screenId, root);
         setContentView(container);
+        Lang.translate(this, container);
         ViewCompat.requestApplyInsets(container);
         if (!entered) { entered = true; Motion.enter(root); }
     }

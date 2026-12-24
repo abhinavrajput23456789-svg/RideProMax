@@ -86,7 +86,7 @@ public final class RuleEngine {
         }
         if (rules.avoidOn && r.destination != null) {
             String dl = r.destination.toLowerCase(java.util.Locale.ROOT);
-            for (String w : rules.avoidWords) if (!w.isEmpty() && dl.contains(w.toLowerCase(java.util.Locale.ROOT))) { why.add("Drop is in a place you avoid: " + w); break; }
+            for (String w : rules.avoidWords) if (!w.isEmpty() && PlaceMatch.matches(dl, w)) { why.add("Drop is in a place you avoid: " + w); break; }
         }
         if (rules.destinationOn) {
             if (r.destination == null) why.add("Destination not provided");

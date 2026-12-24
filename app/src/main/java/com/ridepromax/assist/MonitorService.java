@@ -46,7 +46,7 @@ public class MonitorService extends Service {
         if (nm.getNotificationChannel(CHANNEL) == null)
             nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Monitoring", NotificationManager.IMPORTANCE_LOW));
         Notification n = new NotificationCompat.Builder(this, CHANNEL)
-                .setSmallIcon(R.drawable.ic_stat_bolt)
+                .setSmallIcon(R.drawable.ic_stat_rider).setColor(0xFF14204A)
                 .setContentTitle("RidePro is monitoring")
                 .setContentText("Live GPS on. You accept rides yourself.")
                 .setOngoing(true)

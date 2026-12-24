@@ -231,6 +231,7 @@ final class ScreensMain {
         DemoStore s = a.store;
         if (!s.loggedIn()) return;
         Fb.touch();
+        Lang.chooseOnce(a);
         com.ridepromax.assist.PushService.sync();
         // paid but the app was closed before it could confirm: ask the server now, then reload the plan
         if (com.ridepromax.data.Pay.hasPendingOrder(a)) com.ridepromax.data.Pay.recover(a, (r, e) -> {
@@ -653,6 +654,7 @@ final class ScreensMain {
         Ui.kv(c, k, "Email", s.email());
         Ui.menuRow(c, root, R.drawable.ic_person, "Edit profile", () -> a.go(41));
         Ui.menuRow(c, root, R.drawable.ic_shield, "Permissions", () -> a.go(5));
+        Ui.menuRow(c, root, R.drawable.ic_star, "Language / भाषा", () -> Lang.choose(a));
         Ui.menuRow(c, root, R.drawable.ic_star, "My subscription", () -> a.go(40));
         Ui.menuRow(c, root, R.drawable.ic_bell, "Notifications", () -> a.go(44));
         Ui.menuRow(c, root, R.drawable.ic_history, "Ride history", () -> a.go(25));

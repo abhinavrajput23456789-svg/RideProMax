@@ -14,10 +14,16 @@ public final class PlaceMatch {
         if (placeText == null || rulePlace == null) return false;
         String rp = rulePlace.trim();
         if (rp.isEmpty()) return false;
-        String wanted = key(rp);
-        if (wanted.length() >= 3) return key(placeText).contains(wanted);
+        String wanted = key(rp), hay = key(placeText);
+        if (rp.matches("(?s).*[\\u0B80-\\u0BFF].*")) { wanted = tamil(wanted); hay = tamil(hay); }
+        if (wanted.length() >= 3) return hay.contains(wanted);
         // very short names: ordinary text search
         return placeText.toLowerCase(Locale.ROOT).contains(rp.toLowerCase(Locale.ROOT));
+    }
+
+    /** Tamil writes k/g, t/d, p/b and c/j/s with one letter each, so those are treated as equal. */
+    private static String tamil(String k) {
+        return k.replace('g', 'k').replace('d', 't').replace('b', 'p').replace('j', 'c').replace('s', 'c').replaceAll("(.)\\1+", "$1");
     }
 
     static String key(String s) {
@@ -26,6 +32,8 @@ public final class PlaceMatch {
         StringBuilder sb = new StringBuilder(t.length());
         for (int i = 0; i < t.length(); i++) {
             char c = t.charAt(i);
+            // Bengali to Malayalam blocks share the Devanagari letter layout
+            if (c >= 0x0980 && c <= 0x0D7F) c = c == 0x0A5C ? 0x0930 : c == 0x09DF ? 0x092F : c == 0x09CE ? 0x0924 : (char) (0x0900 + (c % 0x80));
             String d = devanagari(c);
             if (d != null) sb.append(d);
             else if (c >= 'a' && c <= 'z') sb.append(c);

@@ -1,0 +1,144 @@
+Continue|आगे बढ़ें
+Login|लॉगिन
+Create account|खाता बनाएँ
+Choose Google account|Google खाता चुनें
+I already have an account? Login|पहले से खाता है? लॉगिन करें
+I don't have an account|मेरा खाता नहीं है
+Get started|शुरू करें
+Welcome to RidePro|RidePro में आपका स्वागत है
+Turn it ON|इसे चालू करें
+Accessibility is OFF|Accessibility बंद है
+Trip mode|ट्रिप मोड
+Start trip mode|ट्रिप मोड शुरू करें
+End trip|ट्रिप खत्म करें
+See plans|प्लान देखें
+Edit my rules|मेरे नियम बदलें
+Ride history|राइड का इतिहास
+Refer and earn|रेफ़र करें और कमाएँ
+Show ride details popup|राइड की जानकारी का पॉपअप दिखाएँ
+Speak pickup, drop and fare|पिकअप, ड्रॉप और किराया बोलकर बताएँ
+Go to Trip mode after accepting|राइड लेने के बाद ट्रिप मोड चालू करें
+Test voice|आवाज़ जाँचें
+After a ride is accepted|राइड स्वीकार होने के बाद
+Guide videos|गाइड वीडियो
+Add place|जगह जोड़ें
+Only rides in my earning range|सिर्फ़ मेरी कमाई सीमा की राइड
+Save rules|नियम सेव करें
+More filters|और फ़िल्टर
+Rules|नियम
+Vehicle|वाहन
+Service|सेवा
+Distance|दूरी
+Home|होम
+Refer|रेफ़र
+Wallet|वॉलेट
+Profile|प्रोफ़ाइल
+Plans|प्लान
+Today|आज
+Accepted|स्वीकार
+Rejected|छोड़ी गई
+Rides checked|जाँची गई राइड
+Matched your rules|नियम से मेल खाईं
+Matched rides|मेल खाई राइड
+Live log|लाइव लॉग
+Buy a plan|प्लान खरीदें
+Buy this plan|यह प्लान खरीदें
+My plan|मेरा प्लान
+Plan|प्लान
+Current plan|मौजूदा प्लान
+Your active plan|आपका चालू प्लान
+Upgrade plan|प्लान अपग्रेड करें
+Upgrade your plan|अपना प्लान अपग्रेड करें
+No active plan|कोई चालू प्लान नहीं
+Valid until|कब तक मान्य
+Time left|बचा हुआ समय
+Status|स्थिति
+Active|चालू
+Payment history|भुगतान का इतिहास
+Amount|राशि
+Paid on|भुगतान की तारीख
+Did you just pay?|क्या आपने अभी भुगतान किया?
+Check my payment|मेरा भुगतान जाँचें
+You are buying|आप खरीद रहे हैं
+My requests|मेरे अनुरोध
+Share invite|निमंत्रण भेजें
+Copy code|कोड कॉपी करें
+Referral rewards|रेफ़रल इनाम
+Waiting for payment|भुगतान का इंतज़ार
+Paid to you|आपको मिला
+Friends joined|जुड़े हुए दोस्त
+Rewards earned|कमाया इनाम
+People who joined|जो लोग जुड़े
+Joined|जुड़े
+Edit profile|प्रोफ़ाइल बदलें
+Permissions|अनुमतियाँ
+My subscription|मेरी सदस्यता
+Subscription Details|सदस्यता की जानकारी
+Notifications|सूचनाएँ
+Help and support|मदद और सहायता
+Terms and conditions|नियम और शर्तें
+Privacy policy|गोपनीयता नीति
+Refund policy|रिफ़ंड नीति
+About|ऐप के बारे में
+Logout|लॉगआउट
+Delete account|खाता हटाएँ
+Mobile|मोबाइल
+Email|ईमेल
+Your rules|आपके नियम
+Vehicle, distance, earning and places.|वाहन, दूरी, कमाई और जगहें।
+Instant alerts|तुरंत सूचना
+You accept the ride yourself in the ride app.|राइड ऐप में राइड आप खुद स्वीकार करते हैं।
+Rewards when your friends ride.|दोस्तों के राइड करने पर इनाम।
+Your name|आपका नाम
+Mobile number|मोबाइल नंबर
+Choose from this phone|इस फ़ोन से चुनें
+If you have one|अगर आपके पास है
+Enter your name.|अपना नाम लिखें।
+Enter a valid 10-digit mobile number.|सही 10 अंकों का मोबाइल नंबर लिखें।
+Choose your email with the Google account button.|Google खाता बटन से अपना ईमेल चुनें।
+Use the mobile number and email you registered with.|वही मोबाइल नंबर और ईमेल डालें जिससे खाता बनाया था।
+Changed phone? Request account recovery|फ़ोन बदल लिया? खाता वापस पाने का अनुरोध करें
+Buy a plan to turn the engine on.|इंजन चालू करने के लिए प्लान खरीदें।
+Open Settings > Accessibility.|Settings > Accessibility खोलें।
+Choose a plan to start finding rides that match your rules.|अपने नियम वाली राइड पाने के लिए प्लान चुनें।
+Reading ride offers and alerting you on a match.|राइड ऑफ़र पढ़े जा रहे हैं, मेल होने पर बताया जाएगा।
+Switch on to start reading ride offers.|राइड ऑफ़र पढ़ने के लिए चालू करें।
+Newest first. Tap to clear.|नया सबसे ऊपर। साफ़ करने के लिए दबाएँ।
+Type a place name|जगह का नाम लिखें
+Enter a place name.|जगह का नाम लिखें।
+Already added.|पहले से जुड़ा है।
+Leave all off to accept any vehicle.|कोई भी वाहन लेने के लिए सब बंद रखें।
+Leave a box empty to switch that limit off.|कोई सीमा हटाने के लिए खाना खाली छोड़ें।
+Set the lowest and highest fare (₹) you want.|कम से कम और ज़्यादा से ज़्यादा किराया (₹) तय करें।
+Places to avoid|जिन जगहों से बचना है
+Places I prefer|मेरी पसंद की जगहें
+Only rides going to these places match. Each place has its own switch.|सिर्फ़ इन जगहों पर जाने वाली राइड ली जाएगी। हर जगह का अपना स्विच है।
+Enter numbers only.|सिर्फ़ अंक लिखें।
+Valid for {} days|{} दिन के लिए मान्य
+Valid for {} day|{} दिन के लिए मान्य
+{} / {} days|{} / {} दिन
+{} days|{} दिन
+{} day|{} दिन
+You: {}|आप: {}
+Support: {}|सहायता टीम: {}
+{} - {}% off|{} - {}% छूट
+Ends today|आज खत्म
+Rules saved|नियम सेव हो गए
+No active plan.|कोई चालू प्लान नहीं।
+Your referral code|आपका रेफ़रल कोड
+No plans are available yet. Please check again soon.|अभी कोई प्लान नहीं है। थोड़ी देर बाद देखें।
+You have our biggest plan|आपके पास सबसे बड़ा प्लान है
+Choose a plan first.|पहले प्लान चुनें।
+Secure payment by Razorpay: UPI, cards, net banking, wallets|Razorpay से सुरक्षित भुगतान: UPI, कार्ड, नेट बैंकिंग, वॉलेट
+The price is checked by our server, not by your phone|कीमत हमारा सर्वर जाँचता है, आपका फ़ोन नहीं
+Please wait...|कृपया रुकें...
+Starting payment...|भुगतान शुरू हो रहा है...
+Something went wrong. Please try again.|कुछ गड़बड़ हुई। दोबारा कोशिश करें।
+Payment done. Confirming it, please wait...|भुगतान हो गया। पक्का किया जा रहा है, रुकें...
+Please try again.|दोबारा कोशिश करें।
+Could not open the payment screen. Please try again.|भुगतान स्क्रीन नहीं खुली। दोबारा कोशिश करें।
+Nothing to check.|जाँचने के लिए कुछ नहीं है।
+No completed payment found.|कोई पूरा हुआ भुगतान नहीं मिला।
+Ends today|आज खत्म
+No notifications yet.|अभी कोई सूचना नहीं।
+You have no tickets.|आपका कोई टिकट नहीं है।
