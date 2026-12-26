@@ -62,7 +62,7 @@ final class ScreensB {
                 LinearLayout k = Ui.card(c, root);
                 k.addView(Ui.dim(c, "Current status"));
                 k.addView(Ui.text(c, s.engineState(), 24, s.engineRunning() ? R.color.green : R.color.yellow, true));
-                Ui.kv(c, k, "Mode", "Alert only — you accept rides yourself");
+                Ui.kv(c, k, "Mode", "Auto accept by your rules");
                 SwitchCompat fl = Ui.toggle(c, k, "Floating RidePro icon (shows over other apps)", s.floatingOn());
                 fl.setOnCheckedChangeListener((bv, on) -> {
                     if (on && !FloatingBubbleService.canDraw(c)) {

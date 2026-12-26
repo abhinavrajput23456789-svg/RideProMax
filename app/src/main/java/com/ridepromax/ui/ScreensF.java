@@ -53,11 +53,11 @@ final class ScreensF {
                 LinearLayout k = Ui.card(c, root);
                 k.addView(Ui.text(c, "RidePro — Auto Ride Assistant", 18, R.color.text, true));
                 k.addView(Ui.text(c, "Ride Smarter. Earn More.", 14, R.color.yellow, true), Ui.lp(c, 4));
-                Ui.kv(c, k, "Version", "0.2.0 (tap 7 times for developer setup)");
+                Ui.kv(c, k, "Version", appVersion(a));
                 final int[] taps = {0};
                 k.setOnClickListener(v -> { if (++taps[0] == 7) ScreensA.serverCard(a, root); });
-                Ui.kv(c, k, "Mode", "Alert only — you accept rides yourself");
-                Ui.kv(c, k, "Rapido/Uber automatic accept", "Not available");
+                Ui.kv(c, k, "Mode", "Auto accept by your rules");
+                Ui.kv(c, k, "Ride apps", "Rapido, Porter, Uber, Ola");
                 Ui.add(root, Ui.secondary(c, "Terms", () -> a.go(57)), 14);
                 Ui.add(root, Ui.secondary(c, "Privacy policy", () -> a.go(58)), 8);
                 break;
@@ -95,5 +95,10 @@ final class ScreensF {
     private static void legal(Context c, LinearLayout root, String text) {
         LinearLayout k = Ui.card(c, root);
         k.addView(Ui.body(c, text));
+    }
+
+    private static String appVersion(android.content.Context c) {
+        try { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; }
+        catch (Exception e) { return "-"; }
     }
 }
