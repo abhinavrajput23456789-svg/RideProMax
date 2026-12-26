@@ -56,7 +56,7 @@ jobs:
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk RideProMax-debug.apk
           gh release create "build-${{ github.run_number }}" RideProMax-debug.apk \
-            --title "RideProMax build ${{ github.run_number }}" --notes "Debug APK" --target "${{ github.sha }}"
+            --title "RidePro 3.0.${{ github.run_number }} (code $((300 + ${{ github.run_number }})))" --notes "Debug APK" --target "${{ github.sha }}"
 
       - name: Upload test reports
         if: always()

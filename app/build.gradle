@@ -15,8 +15,8 @@ android {
         // Every GitHub build gets a higher number automatically (200 + the run number), so it always installs over the
         // existing app (the installed app is 1.0.2xx) and the app can tell that a newer build exists.
         def buildNo = 206
-        versionCode buildNo
-        versionName "2.0.6"
+        versionCode 300 + (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+        versionName "3.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "1"}"
     }
 
     // One fixed signing key for every build. Without this, GitHub makes a new random key each time and
