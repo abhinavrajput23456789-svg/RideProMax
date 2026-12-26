@@ -55,7 +55,7 @@ final class ScreensE {
                 ServerScreens.notifications(a, root);
                 break;
             case 45: {
-                String[][] f = {{"How does auto-accept work?", "RidePro does not tap or accept anything. It reads ride offers you allow it to see, checks them against your rules and alerts you; you press Accept in the ride app yourself."},
+                String[][] f = {{"How does auto-accept work?", "RidePro reads ride offers, checks your rules and can accept matching rides. Ride apps may not allow this, so your driver account can be warned or blocked."},
                         {"Is my mobile number verified?", "Your number is used only as your account ID."},
                         {"I changed my phone", "Log in with your mobile number and email on the new phone."},
                         {"When do I get referral rewards?", "After your friend gets the required number of matched rides."},
@@ -66,9 +66,11 @@ final class ScreensE {
                     k.addView(Ui.dim(c, r[1]), Ui.lp(c, 6));
                 }
                 Ui.add(root, Ui.primary(c, "Contact support", () -> a.go(46)), 14);
+                Ui.add(root, Ui.primary(c, "WhatsApp support", () -> Wa.open(a)), 10);
                 break;
             }
             case 46: {
+                Ui.add(root, Ui.primary(c, "WhatsApp support", () -> Wa.open(a)), 0);
                 LinearLayout k = Ui.card(c, root);
                 EditText sub = Ui.field(c, k, "Subject", "Short summary", InputType.TYPE_CLASS_TEXT, "");
                 EditText body = Ui.field(c, k, "Message", "Describe the problem", InputType.TYPE_TEXT_FLAG_MULTI_LINE, "");

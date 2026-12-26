@@ -336,13 +336,13 @@ final class HomeVideo {
             }, "Android");
             addView(w, 1, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             playBtn.setVisibility(View.GONE);
-            String html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
+            String html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='referrer' content='strict-origin-when-cross-origin'></head>"
                     + "<body style='margin:0;background:#000'><div id='p' style='width:100vw;height:100vh'></div>"
                     + "<script src='https://www.youtube.com/iframe_api'></script>"
                     + "<script>function onYouTubeIframeAPIReady(){new YT.Player('p',{videoId:'" + cur.ytId + "',width:'100%',height:'100%',"
-                    + "playerVars:{autoplay:1,playsinline:1,rel:0,modestbranding:1,iv_load_policy:3,fs:0,controls:1},"
+                    + "playerVars:{origin:'https://ridepro.site.je',autoplay:1,playsinline:1,rel:0,modestbranding:1,iv_load_policy:3,fs:0,controls:1},"
                     + "events:{onReady:function(e){Android.onReady();e.target.playVideo();},onError:function(e){Android.onError(e.data);}}});}</script></body></html>";
-            w.loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "utf-8", null);
+            w.loadDataWithBaseURL("https://ridepro.site.je", html, "text/html", "utf-8", null);
             MAIN.postDelayed(() -> { if (web == w && !ready) fail(); }, 9000L);
         }
 

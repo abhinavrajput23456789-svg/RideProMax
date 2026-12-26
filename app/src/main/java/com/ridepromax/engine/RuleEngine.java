@@ -73,11 +73,11 @@ public final class RuleEngine {
             why.add("Outside operating hours (" + rules.startHour + ":00–" + rules.endHour + ":00)");
         }
         if (rules.vehicleOn) {
-            if (r.vehicle == null) why.add("Vehicle type not provided");
+            if (r.vehicle == null) { if (!r.platform.equals("Porter")) why.add("Vehicle type not provided"); }   // Porter cards never show it
             else if (!rules.vehicles.contains(r.vehicle)) why.add(r.vehicle + " is not in your selected vehicles");
         }
         if (rules.serviceOn) {
-            if (r.serviceType == null) why.add("Ride or parcel not provided");
+            if (r.serviceType == null) { if (!r.platform.equals("Porter")) why.add("Ride or parcel not provided"); }   // Porter cards never show it
             else if (!rules.services.contains(r.serviceType)) why.add(r.serviceType + " is not in your selected services");
         }
         if (rules.minPickupKmOn) {

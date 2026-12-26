@@ -262,6 +262,16 @@ public class ScreenActivity extends AppCompatActivity implements com.razorpay.Pa
             if (i > 0) lp.setMargins(Ui.dp(this, 8), 0, 0, 0);
             strip.addView(t, lp);
         }
+        if (HomeVideo.hasVideos(this)) {
+            TextView g = Ui.text(this, "Guide", 15, R.color.text_dim, true);
+            g.setGravity(Gravity.CENTER);
+            g.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+            Ui.styleChip(g, false);
+            g.setOnClickListener(v -> startActivity(new android.content.Intent(this, VideosActivity.class)));
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            glp.setMargins(Ui.dp(this, 8), 0, 0, 0);
+            strip.addView(g, glp);
+        }
         return strip;
     }
 

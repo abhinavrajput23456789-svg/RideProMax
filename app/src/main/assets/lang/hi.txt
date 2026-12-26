@@ -142,3 +142,5 @@ No completed payment found.|कोई पूरा हुआ भुगतान 
 Ends today|आज खत्म
 No notifications yet.|अभी कोई सूचना नहीं।
 You have no tickets.|आपका कोई टिकट नहीं है।
+Guide|गाइड
+WhatsApp support|WhatsApp सहायता
