@@ -37,16 +37,16 @@ jobs:
         uses: gradle/actions/wrapper-validation@v4
 
       - name: Run unit tests (rule engine)
-        run: chmod +x gradlew && ./gradlew --no-daemon testDebugUnitTest
+        run: chmod +x gradlew && ./gradlew --no-daemon testWebDebugUnitTest
 
       - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon assembleWebDebug bundlePlayRelease
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: RideProMax-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/web/debug/*.apk
           if-no-files-found: error
 
       - name: Publish APK to Releases (direct .apk download, no zip)
@@ -54,9 +54,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk RideProMax-debug.apk
+          cp app/build/outputs/apk/web/debug/app-web-debug.apk RideProMax-debug.apk
           gh release create "build-${{ github.run_number }}" RideProMax-debug.apk \
             --title "RidePro 3.0.${{ github.run_number }} (code $((300 + ${{ github.run_number }})))" --notes "Debug APK" --target "${{ github.sha }}"
+
+      - name: Upload Play bundle (unsigned)
+        uses: actions/upload-artifact@v4
+        with:
+          name: play-aab-unsigned
+          path: app/build/outputs/bundle/playRelease/*.aab
 
       - name: Upload test reports
         if: always()

@@ -642,7 +642,7 @@ class RideAccessibilityService : AccessibilityService() {
                 store().setLastMatch(v.req)
             }
             try {
-                store().evaluateAndRecord(v.req, v.decision, false, JSONObject().put("source", "screen"))
+                store().evaluateAndRecord(v.req, v.decision, false, JSONObject().put("source", "screen").put("pickup", ride.pickupPlace).put("drop", ride.dropPlace).put("pressed", acted))
             } catch (t: Throwable) {
                 Log.w(TAG, "history record failed: ${t.message}")
             }
@@ -723,7 +723,12 @@ class RideAccessibilityService : AccessibilityService() {
         } catch (t: Throwable) {
             Log.w(TAG, "fast root failed: ${t.message}")
         }
-        return if (roots.isNotEmpty()) roots else collectRootsSlow()
+        // Rapido stays on the fast path. Anything else: read every window, so an offer popup drawn over another app is seen.
+        if (roots.firstOrNull()?.packageName?.toString()?.startsWith("com.rapido") == true) return roots
+        val all = collectRootsSlow()
+        if (all.isEmpty()) return roots
+        for (r in roots) recycleQuietly(r)
+        return all
     }
 
     /** Roots of every supported-app window (overlays included), or the active window as fallback. */
