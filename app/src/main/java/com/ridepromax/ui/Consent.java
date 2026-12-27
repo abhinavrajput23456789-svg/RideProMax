@@ -7,7 +7,7 @@ final class Consent {
   if (a.store.consent("a11y_disclosure")) { open(a, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); return; }
   if (showing) return;
   showing = true;
-  Sheet.show(a, "Accessibility permission", "RidePro uses Android's AccessibilityService API to read ride offer screens in the Rapido, Uber, Ola and Porter driver apps. When an offer matches the rules you set, RidePro presses or swipes Accept for you. The offer text is processed on your phone and is not uploaded. You can turn this off any time in Android Settings.", new String[]{"I agree", "No thanks"}, false, i -> {
+  Sheet.show(a, "Accessibility permission", "RidePro uses Android's AccessibilityService API.\n\n1. What it reads: ride offer screens in the Rapido, Uber, Ola and Porter driver apps.\n\n2. What it does: when an offer matches your rules, it taps or swipes Accept for you.\n\n3. Your data: offer text stays on your phone and is not uploaded.\n\n4. Your control: you can turn this off any time in Android Settings.", new String[]{"I agree", "No thanks"}, false, i -> {
    if (i != 0) return;
    a.store.setConsent("a11y_disclosure", true);
    if (!com.ridepromax.assist.PermissionStatus.accessibility(a)) open(a, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));

@@ -161,3 +161,9 @@ Read Terms|नियम पढ़ें
 Read Privacy Policy|प्राइवेसी पॉलिसी पढ़ें
 Your state|आपका राज्य
 RidePro uses Android's AccessibilityService API to read ride offer screens in the Rapido, Uber, Ola and Porter driver apps. When an offer matches the rules you set, RidePro presses or swipes Accept for you. The offer text is processed on your phone and is not uploaded. You can turn this off any time in Android Settings.|RidePro, Android की AccessibilityService API से Rapido, Uber, Ola और Porter ड्राइवर ऐप की राइड स्क्रीन पढ़ता है। ऑफ़र आपके नियम से मिलने पर RidePro आपके लिए Accept दबाता या स्वाइप करता है। ऑफ़र का टेक्स्ट आपके फोन पर ही रहता है, अपलोड नहीं होता। इसे आप Android सेटिंग में कभी भी बंद कर सकते हैं।
+
+RidePro uses Android's AccessibilityService API.|RidePro, Android की AccessibilityService API का इस्तेमाल करता है।
+1. What it reads: ride offer screens in the Rapido, Uber, Ola and Porter driver apps.|1. क्या पढ़ता है: Rapido, Uber, Ola और Porter ड्राइवर ऐप की राइड ऑफ़र स्क्रीन।
+2. What it does: when an offer matches your rules, it taps or swipes Accept for you.|2. क्या करता है: ऑफ़र आपके नियम से मिलने पर आपके लिए Accept दबाता या स्वाइप करता है।
+3. Your data: offer text stays on your phone and is not uploaded.|3. आपका डेटा: ऑफ़र का टेक्स्ट आपके फोन पर ही रहता है, अपलोड नहीं होता।
+4. Your control: you can turn this off any time in Android Settings.|4. आपका कंट्रोल: इसे Android सेटिंग में कभी भी बंद कर सकते हैं।

@@ -23,20 +23,23 @@ final class Sheet {
   bg.setStroke(Ui.dp(a, 1), a.getColor(R.color.stroke));
   box.setBackground(bg);
   box.addView(Ui.title(a, title));
-  if (!message.isEmpty()) Ui.add(box, Ui.body(a, message), 12);
+  if (!message.isEmpty()) for (String part : message.split("\n\n")) Ui.add(box, Ui.body(a, part), 16);
+  boolean full = options[0].equals("I agree");
+  if (full) { bg.setCornerRadius(0); bg.setStroke(0, 0); box.setPadding(p, p * 2, p, p); }
   for (int i = 0; i < options.length; i++) {
    final int n = i;
    Runnable r = () -> { d.dismiss(); pick.on(n); };
    Ui.add(box, i == 0 ? Ui.primary(a, options[i], r) : Ui.secondary(a, options[i], r), i == 0 ? 18 : 8);
   }
   ScrollView sv = new ScrollView(a);
+  sv.setFillViewport(true);
   sv.addView(box);
   Lang.translate(a, sv);
   d.setContentView(sv);
   d.setCancelable(cancelable);
   if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
   d.show();
-  if (d.getWindow() != null) d.getWindow().setLayout((int) (a.getResources().getDisplayMetrics().widthPixels * 0.92f), -2);
+  if (d.getWindow() != null) d.getWindow().setLayout(full ? -1 : (int) (a.getResources().getDisplayMetrics().widthPixels * 0.92f), full ? -1 : -2);
   return d;
  }
 }

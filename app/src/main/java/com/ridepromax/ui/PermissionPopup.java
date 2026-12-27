@@ -87,6 +87,7 @@ final class PermissionPopup {
     }
 
     private static void row(ScreenActivity a, LinearLayout box, boolean ok, int icon, String title, String why, Runnable allow) {
+        if (ok) return;
         LinearLayout r = new LinearLayout(a);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
