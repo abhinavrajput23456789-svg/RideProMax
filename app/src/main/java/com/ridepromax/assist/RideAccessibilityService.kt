@@ -115,7 +115,7 @@ class RideAccessibilityService : AccessibilityService() {
         /** Keep false in the public build: it writes the raw text of ride-app screens (names, addresses) to the live log. */
         private const val DEBUG_SCREEN_TEXT = false
         private const val MAX_TRIES = 80
-        private const val TRY_GAP_MS = 120L
+        private const val TRY_GAP_MS = 70L
         /** A new gesture cancels the running one, so a slide gets time to finish. */
         private const val SWIPE_GAP_MS = 500L
         private const val HEARTBEAT_MS = 250L
@@ -515,8 +515,16 @@ class RideAccessibilityService : AccessibilityService() {
         }
         val label = labelOf(node)
         if (COUNTDOWN_REGEX.containsMatchIn(label)) return false
+        // Rapido and Ola: a direct click. If the card stays, the next try taps the button itself.
+        if (platform == "Rapido" || platform == "Ola") {
+            if (attempt % 2 == 0) return performAccept(node)
+            val r = Rect()
+            node.getBoundsInScreen(r)
+            return if (isUsable(r)) dispatchTap(r.exactCenterX(), r.exactCenterY()) else performAccept(node)
+        }
+        // Porter: always swipe. Quick first try, the slower one if the card is still there.
+        if (platform == "Porter") return performSwipe(node, if (attempt == 0) 140L else SWIPE_DURATION_MS)
         if (SWIPE_REGEX.containsMatchIn(label)) return performSwipe(node)
-        if (platform == "Rapido") return performAccept(node)
         return if (attempt % 2 == 0) performAccept(node) else performSwipe(node)
     }
 
@@ -880,7 +888,7 @@ class RideAccessibilityService : AccessibilityService() {
     }
 
     /** Left-to-right drag across the control, kept inside its own bounds. */
-    private fun performSwipe(node: AccessibilityNodeInfo): Boolean {
+    private fun performSwipe(node: AccessibilityNodeInfo, durationMs: Long = SWIPE_DURATION_MS): Boolean {
         val rect = Rect()
         try { node.getBoundsInScreen(rect) } catch (t: Throwable) { return false }
         if (!isUsable(rect)) return false
@@ -894,7 +902,7 @@ class RideAccessibilityService : AccessibilityService() {
                 moveTo(startX, y)
                 lineTo(endX, y)
             }
-            val stroke = GestureDescription.StrokeDescription(path, 0L, SWIPE_DURATION_MS)
+            val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
             val ok = dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
             if (ok) log("Swipe dispatched")
             ok
