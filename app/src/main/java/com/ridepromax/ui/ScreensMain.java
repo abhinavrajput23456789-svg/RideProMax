@@ -277,7 +277,7 @@ final class ScreensMain {
         DemoStore s = a.store;
         refreshPlan(a);
         Ui.add(root, Ui.text(c, "Hi, " + (s.name().isEmpty() ? "Rider" : s.name()), 20, R.color.text, true), 6);
-        UpdateManager.addCard(a, root);
+        if (!com.ridepromax.BuildConfig.PLAY) UpdateManager.addCard(a, root);
 
         watchTrip(a);
         FreeRides.sync(c);
@@ -287,8 +287,7 @@ final class ScreensMain {
             w.addView(Ui.text(c, "Accessibility is OFF", 16, R.color.red, true));
             w.addView(Ui.dim(c, "RidePro cannot read or accept rides until it is ON. Phones sometimes switch it off by themselves."), Ui.lp(c, 4));
             w.addView(Ui.primary(c, "Turn it ON", () -> {
-                try { c.startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
-                catch (Exception e) { Ui.toast(c, "Open Settings > Accessibility."); }
+                Consent.accessibility(a);
             }), Ui.lp(c, 10));
         }
         if (TripMode.isActive(c)) {

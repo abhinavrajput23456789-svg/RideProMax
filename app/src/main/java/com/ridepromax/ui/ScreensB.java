@@ -329,8 +329,12 @@ final class ScreensB {
             String oc = o.optString("outcome");
             int colr = oc.equals("MATCHED") ? R.color.green : oc.equals("REJECTED") ? R.color.red : R.color.yellow;
             LinearLayout k = Ui.card(c, root);
-            k.addView(Ui.text(c, (oc.equals("MATCHED") ? (o.optBoolean("simulated", true) ? "MATCH (test ride)" : "MATCH — accept it yourself") : oc) + " · " + o.optString("platform") + " " + o.optString("category"), 15, colr, true));
+            k.addView(Ui.text(c, (oc.equals("MATCHED") ? (o.optBoolean("simulated", true) ? "MATCH (test ride)" : (o.optBoolean("pressed") ? "MATCHED — Accept pressed" : "MATCHED — Accept not pressed")) : oc) + " · " + o.optString("platform") + " " + o.optString("category"), 15, colr, true));
             k.addView(Ui.dim(c, "₹" + fmt(o.optDouble("fare", Double.NaN)) + " · pickup " + fmt(o.optDouble("pickupKm", Double.NaN)) + " km · trip " + fmt(o.optDouble("tripKm", Double.NaN)) + " km"), Ui.lp(c, 4));
+            if (!o.optString("pickup").isEmpty()) k.addView(Ui.dim(c, "From: " + o.optString("pickup")), Ui.lp(c, 4));
+            if (!o.optString("drop").isEmpty()) k.addView(Ui.dim(c, "To: " + o.optString("drop")), Ui.lp(c, 4));
+            double perKm = o.optDouble("fare", Double.NaN) / o.optDouble("tripKm", Double.NaN);
+            if (!Double.isNaN(perKm) && !Double.isInfinite(perKm)) k.addView(Ui.dim(c, String.format(java.util.Locale.US, "Rs %.1f per trip km", perKm)), Ui.lp(c, 4));
             k.addView(Ui.dim(c, o.optString("reason")), Ui.lp(c, 4));
             k.addView(Ui.dim(c, o.optString("id") + (o.optBoolean("simulated", true) ? " · TEST" : " · " + o.optString("source") + (o.has("event_to_alert_micros") ? " · " + (o.optLong("event_to_alert_micros") / 1000.0) + " ms event→alert" : "")) + " · " + new java.text.SimpleDateFormat("dd MMM HH:mm:ss", java.util.Locale.US).format(new java.util.Date(o.optLong("ts")))), Ui.lp(c, 4));
             shown++;
