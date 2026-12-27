@@ -345,6 +345,8 @@ class RideAccessibilityService : AccessibilityService() {
 
     // ------------------------------------------------------------------ scanning
 
+    private val waitButton: Runnable = Runnable { try { scanScreen() } catch (t: Throwable) { Log.e(TAG, "wait scan failed", t) } }
+
     private fun startRetryLoop() {
         if (retrying) return
         retrying = true
@@ -423,7 +425,7 @@ class RideAccessibilityService : AccessibilityService() {
                         // Press at once, and keep trying every 250 ms while the same card is still there
                         // (Porter / Ola cards count down first and then show a slider).
                         val slider = hit[0]?.let { SWIPE_REGEX.containsMatchIn(labelOf(it)) } == true
-                        val gap = if (slider || pendingPlatform != "Rapido") SWIPE_GAP_MS else TRY_GAP_MS
+                        val gap = if (slider || pendingPlatform == "Porter") SWIPE_GAP_MS else TRY_GAP_MS
                         if (pendingTries < MAX_TRIES && now - lastTryAt >= gap) {
                             val pressed = tryAccept(hit[0], root, pendingPlatform, pendingTries)
                             if (pressed) {
@@ -442,6 +444,11 @@ class RideAccessibilityService : AccessibilityService() {
                                 val btns = buttons.joinToString(" | ")
                                 handler.post { record(v, rootPkg, ride, false, 0L, btns) }
                             }
+                        }
+                        // Matched but the button is not there yet (countdown): look again every 40 ms so it is pressed as it appears.
+                        if (pendingTries == 0 && pendingPlatform != "Rapido" && SystemClock.uptimeMillis() - pendingAt < 45000L) {
+                            handler.removeCallbacks(waitButton)
+                            handler.postDelayed(waitButton, 40L)
                         }
                     } else {
                         handler.post { record(v, rootPkg, ride, false, 0L, "") }
@@ -642,7 +649,7 @@ class RideAccessibilityService : AccessibilityService() {
                 store().setLastMatch(v.req)
             }
             try {
-                store().evaluateAndRecord(v.req, v.decision, false, JSONObject().put("source", "screen"))
+                store().evaluateAndRecord(v.req, v.decision, false, JSONObject().put("source", "screen").put("pickup", ride.pickupPlace).put("drop", ride.dropPlace).put("pressed", acted))
             } catch (t: Throwable) {
                 Log.w(TAG, "history record failed: ${t.message}")
             }
@@ -723,7 +730,12 @@ class RideAccessibilityService : AccessibilityService() {
         } catch (t: Throwable) {
             Log.w(TAG, "fast root failed: ${t.message}")
         }
-        return if (roots.isNotEmpty()) roots else collectRootsSlow()
+        // Rapido stays on the fast path. Anything else: read every window, so an offer popup drawn over another app is seen.
+        if (roots.firstOrNull()?.packageName?.toString()?.let { it.startsWith("com.rapido") || it.startsWith("com.olacabs") } == true) return roots
+        val all = collectRootsSlow()
+        if (all.isEmpty()) return roots
+        for (r in roots) recycleQuietly(r)
+        return all
     }
 
     /** Roots of every supported-app window (overlays included), or the active window as fallback. */
