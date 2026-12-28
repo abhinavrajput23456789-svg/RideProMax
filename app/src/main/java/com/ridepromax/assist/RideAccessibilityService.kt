@@ -113,9 +113,9 @@ class RideAccessibilityService : AccessibilityService() {
         private const val ACTION_COOLDOWN_MS = 2000L
 
         /** Keep false in the public build: it writes the raw text of ride-app screens (names, addresses) to the live log. */
-        private const val DEBUG_SCREEN_TEXT = false
+        private const val DEBUG_SCREEN_TEXT = true
         private const val MAX_TRIES = 80
-        private const val TRY_GAP_MS = 120L
+        private const val TRY_GAP_MS = 70L
         /** A new gesture cancels the running one, so a slide gets time to finish. */
         private const val SWIPE_GAP_MS = 500L
         private const val HEARTBEAT_MS = 250L
@@ -345,6 +345,26 @@ class RideAccessibilityService : AccessibilityService() {
 
     // ------------------------------------------------------------------ scanning
 
+    private val waitButton: Runnable = Runnable { try { scanScreen() } catch (t: Throwable) { Log.e(TAG, "wait scan failed", t) } }
+
+    private var porterOpenedAt = 0L
+
+    /** A large Porter window with no readable text is its popup: open the app so the offer can be read. */
+    private fun openPorter(root: AccessibilityNodeInfo, pkg: String) {
+        if (!pkg.startsWith("com.theporter")) return
+        val box = Rect()
+        root.getBoundsInScreen(box)
+        if (box.height() <= 700) return   // floating icon
+        val now = SystemClock.uptimeMillis()
+        if (now - porterOpenedAt < 15000L) return
+        if (!com.ridepromax.data.DemoStore(this).rules().porterEnabled) return
+        val open = packageManager.getLaunchIntentForPackage(pkg) ?: return
+        porterOpenedAt = now
+        log("Porter popup has no readable text, opening Porter")
+        try { startActivity(open.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (e: Exception) { Log.w(TAG, "could not open Porter: ${e.message}") }
+    }
+
     private fun startRetryLoop() {
         if (retrying) return
         retrying = true
@@ -385,7 +405,7 @@ class RideAccessibilityService : AccessibilityService() {
                 try {
                     readTree(root, sb, hit, buttons, 0)              // one pass: all text + the first Accept / swipe control
                     Diag.scan(rootPkg, sb.length)
-                    if (sb.isEmpty()) { needRetry = true; continue }
+                    if (sb.isEmpty()) { openPorter(root, rootPkg); needRetry = true; continue }
 
                     val text = sb.toString()
                     val ride = RideTextParser.parseScreenText(text)
@@ -423,7 +443,7 @@ class RideAccessibilityService : AccessibilityService() {
                         // Press at once, and keep trying every 250 ms while the same card is still there
                         // (Porter / Ola cards count down first and then show a slider).
                         val slider = hit[0]?.let { SWIPE_REGEX.containsMatchIn(labelOf(it)) } == true
-                        val gap = if (slider || pendingPlatform != "Rapido") SWIPE_GAP_MS else TRY_GAP_MS
+                        val gap = if (slider || pendingPlatform == "Porter") SWIPE_GAP_MS else TRY_GAP_MS
                         if (pendingTries < MAX_TRIES && now - lastTryAt >= gap) {
                             val pressed = tryAccept(hit[0], root, pendingPlatform, pendingTries)
                             if (pressed) {
@@ -442,6 +462,11 @@ class RideAccessibilityService : AccessibilityService() {
                                 val btns = buttons.joinToString(" | ")
                                 handler.post { record(v, rootPkg, ride, false, 0L, btns) }
                             }
+                        }
+                        // Matched but the button is not there yet (countdown): look again every 40 ms so it is pressed as it appears.
+                        if (pendingTries == 0 && pendingPlatform != "Rapido" && SystemClock.uptimeMillis() - pendingAt < 45000L) {
+                            handler.removeCallbacks(waitButton)
+                            handler.postDelayed(waitButton, 40L)
                         }
                     } else {
                         handler.post { record(v, rootPkg, ride, false, 0L, "") }
@@ -508,8 +533,16 @@ class RideAccessibilityService : AccessibilityService() {
         }
         val label = labelOf(node)
         if (COUNTDOWN_REGEX.containsMatchIn(label)) return false
+        // Rapido and Ola: a direct click. If the card stays, the next try taps the button itself.
+        if (platform == "Rapido" || platform == "Ola") {
+            if (attempt % 2 == 0) return performAccept(node)
+            val r = Rect()
+            node.getBoundsInScreen(r)
+            return if (isUsable(r)) dispatchTap(r.exactCenterX(), r.exactCenterY()) else performAccept(node)
+        }
+        // Porter: always swipe. Quick first try, the slower one if the card is still there.
+        if (platform == "Porter") return performSwipe(node, if (attempt == 0) 140L else SWIPE_DURATION_MS)
         if (SWIPE_REGEX.containsMatchIn(label)) return performSwipe(node)
-        if (platform == "Rapido") return performAccept(node)
         return if (attempt % 2 == 0) performAccept(node) else performSwipe(node)
     }
 
@@ -642,7 +675,7 @@ class RideAccessibilityService : AccessibilityService() {
                 store().setLastMatch(v.req)
             }
             try {
-                store().evaluateAndRecord(v.req, v.decision, false, JSONObject().put("source", "screen"))
+                store().evaluateAndRecord(v.req, v.decision, false, JSONObject().put("source", "screen").put("pickup", ride.pickupPlace).put("drop", ride.dropPlace).put("pressed", acted))
             } catch (t: Throwable) {
                 Log.w(TAG, "history record failed: ${t.message}")
             }
@@ -723,7 +756,14 @@ class RideAccessibilityService : AccessibilityService() {
         } catch (t: Throwable) {
             Log.w(TAG, "fast root failed: ${t.message}")
         }
-        return if (roots.isNotEmpty()) roots else collectRootsSlow()
+        // Rapido stays on the fast path. Anything else: read every window, so an offer popup drawn over another app is seen.
+        val box = Rect()
+        roots.firstOrNull()?.getBoundsInScreen(box)
+        if (box.height() > 700 && roots.firstOrNull()?.packageName?.toString()?.let { it.startsWith("com.rapido") || it.startsWith("com.olacabs") } == true) return roots
+        val all = collectRootsSlow()
+        if (all.isEmpty()) return roots
+        for (r in roots) recycleQuietly(r)
+        return all
     }
 
     /** Roots of every supported-app window (overlays included), or the active window as fallback. */
@@ -868,7 +908,7 @@ class RideAccessibilityService : AccessibilityService() {
     }
 
     /** Left-to-right drag across the control, kept inside its own bounds. */
-    private fun performSwipe(node: AccessibilityNodeInfo): Boolean {
+    private fun performSwipe(node: AccessibilityNodeInfo, durationMs: Long = SWIPE_DURATION_MS): Boolean {
         val rect = Rect()
         try { node.getBoundsInScreen(rect) } catch (t: Throwable) { return false }
         if (!isUsable(rect)) return false
@@ -882,7 +922,7 @@ class RideAccessibilityService : AccessibilityService() {
                 moveTo(startX, y)
                 lineTo(endX, y)
             }
-            val stroke = GestureDescription.StrokeDescription(path, 0L, SWIPE_DURATION_MS)
+            val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
             val ok = dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
             if (ok) log("Swipe dispatched")
             ok

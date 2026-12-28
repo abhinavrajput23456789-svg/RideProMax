@@ -97,6 +97,11 @@ public final class Pay {
         }).start();
     }
 
+    public static String extToken, extState;
+    public static void google(Context c, String planId, String productId, String purchase, Fb.Cb<JSONObject> cb) {
+        try { call(c, "google", new JSONObject().put("plan_id", planId).put("product_id", productId).put("token", purchase), cb); }
+        catch (org.json.JSONException e) { cb.done(null, "Please try again."); }
+    }
     private static void call(Context ctx, String action, JSONObject body, Fb.Cb<JSONObject> cb) { call(ctx, action, body, cb, false); }
 
     private static void call(Context ctx, String action, JSONObject body, Fb.Cb<JSONObject> cb, boolean force) {
@@ -115,6 +120,7 @@ public final class Pay {
                 String error = null;
                 try {
                     body.put("idt", token);
+                    if (extToken != null && "order".equals(action)) { body.put("ext_token", extToken); body.put("ext_state", extState); }
                     HttpURLConnection h = (HttpURLConnection) new URL(base + (base.contains("?") ? "&" : "?") + "a=" + action).openConnection();
                     h.setRequestMethod("POST");
                     h.setConnectTimeout(10000);

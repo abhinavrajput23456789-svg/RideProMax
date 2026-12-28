@@ -74,11 +74,11 @@ public final class RuleEngine {
         }
         if (rules.vehicleOn) {
             if (r.vehicle == null) { if (!r.platform.equals("Porter")) why.add("Vehicle type not provided"); }   // Porter cards never show it
-            else if (!rules.vehicles.contains(r.vehicle)) why.add(r.vehicle + " is not in your selected vehicles");
+            else if (!r.platform.equals("Porter") && !rules.vehicles.contains(r.vehicle)) why.add(r.vehicle + " is not in your selected vehicles");
         }
         if (rules.serviceOn) {
             if (r.serviceType == null) { if (!r.platform.equals("Porter")) why.add("Ride or parcel not provided"); }   // Porter cards never show it
-            else if (!rules.services.contains(r.serviceType)) why.add(r.serviceType + " is not in your selected services");
+            else if (!r.platform.equals("Porter") && !rules.services.contains(r.serviceType)) why.add(r.serviceType + " is not in your selected services");
         }
         if (rules.minPickupKmOn) {
             if (Double.isNaN(r.pickupKm)) why.add("Pickup distance not provided");
