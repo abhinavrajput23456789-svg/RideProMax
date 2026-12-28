@@ -366,7 +366,6 @@ public class FloatingBubbleService extends Service {
         });
         try {
             wm.addView(bubble, lp);
-            h.postDelayed(new Runnable() { public void run() { if (panel == null) bringToFront(); h.postDelayed(this, 5000); } }, 5000);
             bubble.setScaleX(0f); bubble.setScaleY(0f);
             bubble.animate().scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(new android.view.animation.OvershootInterpolator()).start();
             h.removeCallbacks(ringTick); h.postDelayed(ringTick, 2000);
