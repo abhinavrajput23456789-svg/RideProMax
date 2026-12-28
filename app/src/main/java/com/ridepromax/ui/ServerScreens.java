@@ -144,7 +144,9 @@ final class ServerScreens {
             if (busy[0]) return;
             busy[0] = true;
             setPay(btn[0], true, label);
-            startPay(a, pid, msg, busy, btn[0], label);
+            Buy.go(a, pid, () -> startPay(a, pid, msg, busy, btn[0], label),
+                    () -> { busy[0] = false; setPay(btn[0], false, label); },
+                    m -> finishPaid(a, m));
         });
         Ui.add(root, btn[0], 8);
     }
@@ -195,8 +197,6 @@ final class ServerScreens {
                 }
             };
             try {
-                com.razorpay.Checkout co = new com.razorpay.Checkout();
-                co.setKeyID(o.getString("key_id"));
                 JSONObject opt = new JSONObject();
                 opt.put("name", "Ride Pro");
                 opt.put("description", o.optString("plan_name") + ("test".equals(o.optString("mode")) ? " (TEST MODE)" : ""));
@@ -208,7 +208,7 @@ final class ServerScreens {
                 if (!a.store.email().isEmpty()) pre.put("email", a.store.email());
                 if (!a.store.mobile().isEmpty()) pre.put("contact", a.store.mobile());
                 opt.put("prefill", pre);
-                co.open(a, opt);
+                Gateway.open(a, o.getString("key_id"), opt);
             } catch (Exception ex) {
                 busy[0] = false; setPay(btn, false, label);
                 say(c, msg, "Could not open the payment screen. Please try again.", true);
@@ -217,7 +217,7 @@ final class ServerScreens {
     }
 
     /** The server confirmed the payment: load the new plan, then show the success screen. */
-    private static void finishPaid(ScreenActivity a, String message) {
+    static void finishPaid(ScreenActivity a, String message) {
         a.store.setPendingPlan("", "", 0);
         Fb.refreshPlan(a, (v, e) -> {
             if (gone(a)) return;

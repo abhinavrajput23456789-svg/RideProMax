@@ -23,7 +23,7 @@ import com.ridepromax.data.DemoStore;
  * One Activity class, one routed instance per screen id (1..60). Each id has its own builder in
  * ScreensA..ScreensF and its own back-stack entry, so Back behaves like a normal multi-screen app.
  */
-public class ScreenActivity extends AppCompatActivity implements com.razorpay.PaymentResultWithDataListener {
+public class ScreenActivity extends PayActivity {
     private static final int REQ_PICK_ACCOUNT = 7001;
     private boolean entered;
     private java.util.function.Consumer<String> emailCallback;
@@ -51,22 +51,6 @@ public class ScreenActivity extends AppCompatActivity implements com.razorpay.Pa
     }
 
     /** Set by the checkout screen while a Razorpay payment is open. */
-    public interface PayResult {
-        void ok(String paymentId, String orderId, String signature);
-        void fail(int code, String description);
-    }
-
-    public PayResult payResult;
-
-    @Override
-    public void onPaymentSuccess(String paymentId, com.razorpay.PaymentData data) {
-        if (payResult != null) payResult.ok(paymentId, data == null ? "" : data.getOrderId(), data == null ? "" : data.getSignature());
-    }
-
-    @Override
-    public void onPaymentError(int code, String description, com.razorpay.PaymentData data) {
-        if (payResult != null) payResult.fail(code, description);
-    }
 
     @Override
     protected void onPause() {

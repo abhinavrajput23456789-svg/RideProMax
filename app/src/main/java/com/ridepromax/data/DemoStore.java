@@ -318,7 +318,7 @@ public Decision evaluateAndRecord(RideRequest r, Decision d) { return evaluateAn
 public Decision evaluateAndRecord(RideRequest r, Decision d, boolean simulated, JSONObject extra) {
 try {
 JSONObject o = new JSONObject().put("id", r.id).put("platform", r.platform).put("category", r.category)
-.put("fare", r.fare).put("pickupKm", r.pickupKm).put("tripKm", r.tripKm)
+.put("fare", Double.isNaN(r.fare) ? null : (Object) r.fare).put("pickupKm", Double.isNaN(r.pickupKm) ? null : (Object) r.pickupKm).put("tripKm", Double.isNaN(r.tripKm) ? null : (Object) r.tripKm)
 .put("outcome", d.outcome.name()).put("reason", d.reasonText())
 .put("ts", System.currentTimeMillis()).put("nanos", d.evalNanos).put("simulated", simulated);
 if (extra != null) for (java.util.Iterator<String> it = extra.keys(); it.hasNext(); ) { String k = it.next(); o.put(k, extra.opt(k)); }
