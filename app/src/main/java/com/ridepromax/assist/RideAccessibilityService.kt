@@ -122,8 +122,8 @@ class RideAccessibilityService : AccessibilityService() {
         /** "Accept in 2s": a countdown on the card; the real Accept (tap or slide) comes after it. */
         private val COUNTDOWN_REGEX = Regex("accept\\D{0,6}\\d+\\s*(s|sec)\\b", RegexOption.IGNORE_CASE)
 
-        private const val TAP_DURATION_MS = 50L
-        private const val SWIPE_DURATION_MS = 300L
+        private const val TAP_DURATION_MS = 15L
+        private const val SWIPE_DURATION_MS = 120L
 
         /** Driver-app packages this service reacts to. Verify against the apps on your device. */
         private val TARGET_PACKAGES = setOf(

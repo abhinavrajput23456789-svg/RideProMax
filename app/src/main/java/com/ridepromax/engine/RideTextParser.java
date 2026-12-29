@@ -39,11 +39,11 @@ public final class RideTextParser {
     private static final String NUM = "([0-9][0-9,]*(?:\\.[0-9]+)?)";
     private static final int CI = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
     private static final Pattern FARE = Pattern.compile("(?:₹|Rs\\.?|INR|रु\\.?|रुपये)\\s*" + NUM + "|" + NUM + "\\s*(?:₹|रुपये|rupees)", CI);
-    private static final Pattern PICKUP_KM_A = Pattern.compile(NUM + "\\s*(?:km|किमी|कि\\.मी\\.?)\\s*(?:away|from you|pickup|दूर)", CI);
-    private static final Pattern PICKUP_KM_B = Pattern.compile("(?:pick-?up|पिकअप)[^0-9]{0,20}" + NUM + "\\s*(?:km|किमी)", CI);
+    private static final Pattern PICKUP_KM_A = Pattern.compile(NUM + "\\s*(?:kms?|किमी|कि\\.मी\\.?)\\s*(?:away|from you|pickup|दूर)", CI);
+    private static final Pattern PICKUP_KM_B = Pattern.compile("(?:pick-?up|पिकअप)[^0-9]{0,20}" + NUM + "\\s*(?:kms?|किमी)", CI);
     private static final Pattern PICKUP_MIN_A = Pattern.compile(NUM + "\\s*(?:min(?:s|utes)?|मिनट)\\s*(?:away|from you|pickup|दूर)", CI);
     private static final Pattern PICKUP_MIN_B = Pattern.compile("(?:pick-?up|पिकअप)[^0-9]{0,20}" + NUM + "\\s*(?:min|मिनट)", CI);
-    private static final Pattern TRIP_KM = Pattern.compile("(?:trip|ride|drop|total|यात्रा|ट्रिप)\\s*(?:distance|दूरी)?[^0-9]{0,20}" + NUM + "\\s*(?:km|किमी)", CI);
+    private static final Pattern TRIP_KM = Pattern.compile("(?:trip|ride|drop|total|यात्रा|ट्रिप)\\s*(?:distance|दूरी)?[^0-9]{0,20}" + NUM + "\\s*(?:kms?|किमी)", CI);
     private static final Pattern DEST = Pattern.compile("(?:drop|destination|to|गंतव्य|ड्रॉप)\\s*[:\\-]\\s*([^|\\n]{3,60})", CI);
     private static final Pattern RIDE_ID = Pattern.compile("(?:ride|trip|booking|order)\\s*(?:id|no|#)\\s*[:#\\-]?\\s*([A-Za-z0-9\\-]{5,32})", CI);
     private static final Pattern OFFER_WORDS = Pattern.compile("accept|new ride|ride request|pick-?up|trip|booking|नई राइड|स्वीकार|पिकअप", CI);
