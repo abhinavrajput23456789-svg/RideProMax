@@ -114,8 +114,8 @@ class RideAccessibilityService : AccessibilityService() {
 
         /** Keep false in the public build: it writes the raw text of ride-app screens (names, addresses) to the live log. */
         private const val DEBUG_SCREEN_TEXT = false
-        private const val MAX_TRIES = 80
-        private const val TRY_GAP_MS = 120L
+        private const val MAX_TRIES = 400
+        private const val TRY_GAP_MS = 80L
         /** A new gesture cancels the running one, so a slide gets time to finish. */
         private const val SWIPE_GAP_MS = 500L
         private const val HEARTBEAT_MS = 250L
@@ -123,7 +123,7 @@ class RideAccessibilityService : AccessibilityService() {
         private val COUNTDOWN_REGEX = Regex("accept\\D{0,6}\\d+\\s*(s|sec)\\b", RegexOption.IGNORE_CASE)
 
         private const val TAP_DURATION_MS = 15L
-        private const val SWIPE_DURATION_MS = 120L
+        private const val SWIPE_DURATION_MS = 300L
 
         /** Driver-app packages this service reacts to. Verify against the apps on your device. */
         private val TARGET_PACKAGES = setOf(
@@ -363,6 +363,8 @@ class RideAccessibilityService : AccessibilityService() {
         catch (e: Exception) { Log.w(TAG, "could not open Porter: ${e.message}") }
     }
 
+    private val againPress: Runnable = Runnable { try { scanScreen() } catch (t: Throwable) { Log.e(TAG, "press scan failed", t) } }
+
     private fun startRetryLoop() {
         if (retrying) return
         retrying = true
@@ -441,13 +443,17 @@ class RideAccessibilityService : AccessibilityService() {
                         // Press at once, and keep trying every 250 ms while the same card is still there
                         // (Porter / Ola cards count down first and then show a slider).
                         val slider = hit[0]?.let { SWIPE_REGEX.containsMatchIn(labelOf(it)) } == true
-                        val gap = if (slider || pendingPlatform != "Rapido") SWIPE_GAP_MS else TRY_GAP_MS
+                        val gap = if (slider || pendingPlatform == "Porter" || pendingPlatform == "Uber") SWIPE_GAP_MS else TRY_GAP_MS
                         if (pendingTries < MAX_TRIES && now - lastTryAt >= gap) {
                             val pressed = tryAccept(hit[0], root, pendingPlatform, pendingTries)
                             if (pressed) {
                                 val first = pendingTries == 0
                                 pendingTries++
                                 lastTryAt = SystemClock.uptimeMillis()
+                                if (pendingPlatform == "Ola" || pendingPlatform == "Rapido") {
+                                    handler.removeCallbacks(againPress)
+                                    handler.postDelayed(againPress, TRY_GAP_MS)
+                                }
                                 Diag.lastPressAt = System.currentTimeMillis()
                                 Diag.lastPressTarget = hit[0]?.let { labelOf(it) } ?: "(search)"
                                 if (first) {
@@ -526,8 +532,15 @@ class RideAccessibilityService : AccessibilityService() {
         }
         val label = labelOf(node)
         if (COUNTDOWN_REGEX.containsMatchIn(label)) return false
+        if (platform == "Porter") return performSwipe(node)
         if (SWIPE_REGEX.containsMatchIn(label)) return performSwipe(node)
         if (platform == "Rapido") return performAccept(node)
+        if (platform == "Ola") {
+            if (attempt % 2 == 0) return performAccept(node)
+            val r = Rect()
+            node.getBoundsInScreen(r)
+            return if (isUsable(r)) dispatchTap(r.exactCenterX(), r.exactCenterY()) else performAccept(node)
+        }
         return if (attempt % 2 == 0) performAccept(node) else performSwipe(node)
     }
 
