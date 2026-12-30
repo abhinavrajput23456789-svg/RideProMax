@@ -122,7 +122,7 @@ class RideAccessibilityService : AccessibilityService() {
         /** "Accept in 2s": a countdown on the card; the real Accept (tap or slide) comes after it. */
         private val COUNTDOWN_REGEX = Regex("accept\\D{0,6}\\d+\\s*(s|sec)\\b", RegexOption.IGNORE_CASE)
 
-        private const val TAP_DURATION_MS = 15L
+        private const val TAP_DURATION_MS = 60L
         private const val SWIPE_DURATION_MS = 300L
 
         /** Driver-app packages this service reacts to. Verify against the apps on your device. */
@@ -505,7 +505,7 @@ class RideAccessibilityService : AccessibilityService() {
         if (pendingKey == null) return
         val now = SystemClock.uptimeMillis()
         if (now - pendingAt > 25_000L) { clearPending(); return }
-        if (pendingTries >= 1 && now - lastTryAt >= 450L) {
+        if (pendingTries >= 1 && now - lastTryAt >= 1500L) {
             val ride = pendingRide
             val plat = pendingPlatform
             clearPending()
@@ -525,6 +525,7 @@ class RideAccessibilityService : AccessibilityService() {
      * slider, so the attempts alternate tap and slide. During a "Accept in 2s" countdown nothing is pressed.
      */
     private fun tryAccept(node: AccessibilityNodeInfo?, root: AccessibilityNodeInfo, platform: String, attempt: Int): Boolean {
+        if (platform == "Ola") return pressOla(node, attempt)
         if (node == null) {
             val found = findAndActionAcceptButton(root)
             if (!found) Diag.lastRoute = "no Accept control found on the card"
@@ -899,6 +900,78 @@ class RideAccessibilityService : AccessibilityService() {
     }
 
     /** Left-to-right drag across the control, kept inside its own bounds. */
+    private val olaAgain: Runnable = Runnable { try { scanScreen() } catch (t: Throwable) { Log.e(TAG, "ola scan failed", t) } }
+
+    private var olaUntil = 0L
+    private var olaSeenAt = 0L
+    private var olaTaps = 0
+    private var olaOrder = ""
+    private val olaButton = Rect()
+    private val olaSpots = floatArrayOf(0.5f, 0.25f, 0.75f)
+
+    /** Taps all over Ola's Accept button for as long as the same order stays on screen. */
+    private val olaTap: Runnable = object : Runnable {
+        override fun run() {
+            val now = SystemClock.uptimeMillis()
+            var there = false
+            var timer = false
+            try {
+                for (w in windows) {
+                    val root = w.root ?: continue
+                    if (root.packageName?.toString()?.startsWith("com.olacabs") != true) continue
+                    if (olaOrder.isEmpty()) olaOrder = root.findAccessibilityNodeInfosByText("\u20b9").firstOrNull()?.text?.toString() ?: ""
+                    val hit = root.findAccessibilityNodeInfosByText("accept").firstOrNull { it.isVisibleToUser }
+                    if (hit != null) {
+                        if (labelOf(hit).contains(" in ", ignoreCase = true)) timer = true
+                        else { olaBounds(hit); there = isUsable(olaButton) }
+                    } else if (olaOrder.isNotEmpty() && root.findAccessibilityNodeInfosByText(olaOrder).any { it.isVisibleToUser }) {
+                        there = isUsable(olaButton)   // same order, button text not readable for a moment
+                    }
+                    if (there || timer) break
+                }
+            } catch (t: Throwable) { Log.w(TAG, "ola tap: " + t.message) }
+            if (there || timer) { olaSeenAt = now; lastTryAt = now }
+            if (there) {
+                val x = olaButton.left + olaButton.width() * olaSpots[olaTaps % olaSpots.size]
+                dispatchTap(x, olaButton.exactCenterY())
+                olaTaps++
+            }
+            if (engineOn && now < olaUntil && now - olaSeenAt < 1200L) handler.postDelayed(this, 90L)
+            else { olaUntil = 0L; log("Ola: Accept tapped " + olaTaps + " times, order " + (if (there) "still there" else "gone")) }
+        }
+    }
+
+    /** The whole button, not just its word: the clickable box around the text, never the whole card. */
+    private fun olaBounds(node: AccessibilityNodeInfo) {
+        node.getBoundsInScreen(olaButton)
+        var up = node.parent
+        var level = 0
+        while (up != null && level < 3) {
+            val box = Rect()
+            up.getBoundsInScreen(box)
+            if (box.height() > 300 || box.width() > screenSize()[0] * 0.75f) break
+            if (up.isClickable) { olaButton.set(box); break }
+            up = up.parent
+            level++
+        }
+    }
+
+    private fun pressOla(node: AccessibilityNodeInfo?, attempt: Int): Boolean {
+        handler.removeCallbacks(olaAgain)
+        handler.postDelayed(olaAgain, 80L)
+        if (node == null || Regex("accept\\s*in\\s*\\d+", RegexOption.IGNORE_CASE).containsMatchIn(labelOf(node))) return false
+        if (olaUntil == 0L) {
+            olaUntil = SystemClock.uptimeMillis() + 30000L
+            olaOrder = ""
+            olaButton.setEmpty()
+            olaSeenAt = SystemClock.uptimeMillis()
+            olaTaps = 0
+            Diag.lastRoute = "repeated tap"
+            handler.post(olaTap)
+        }
+        return true
+    }
+
     private fun performSwipe(node: AccessibilityNodeInfo): Boolean {
         val rect = Rect()
         try { node.getBoundsInScreen(rect) } catch (t: Throwable) { return false }

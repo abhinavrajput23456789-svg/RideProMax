@@ -329,7 +329,7 @@ final class ScreensB {
             String oc = o.optString("outcome");
             int colr = oc.equals("MATCHED") ? R.color.green : oc.equals("REJECTED") ? R.color.red : R.color.yellow;
             LinearLayout k = Ui.card(c, root);
-            k.addView(Ui.text(c, (oc.equals("MATCHED") ? (o.optBoolean("simulated", true) ? "MATCH (test ride)" : (o.optBoolean("pressed") ? "MATCHED — Accept pressed" : "MATCHED — Accept not pressed")) : oc) + " · " + o.optString("platform") + " " + o.optString("category"), 15, colr, true));
+            k.addView(Ui.text(c, (oc.equals("MATCHED") ? (o.optBoolean("simulated", true) ? "MATCH (test ride)" : (o.optBoolean("pressed") ? "MATCHED — Accept tapped, check ride app" : "MATCHED — Accept not pressed")) : oc) + " · " + o.optString("platform") + " " + o.optString("category"), 15, colr, true));
             k.addView(Ui.dim(c, "₹" + fmt(o.optDouble("fare", Double.NaN)) + " · pickup " + fmt(o.optDouble("pickupKm", Double.NaN)) + " km · trip " + fmt(o.optDouble("tripKm", Double.NaN)) + " km"), Ui.lp(c, 4));
             if (!o.optString("pickup").isEmpty()) k.addView(Ui.dim(c, "From: " + o.optString("pickup")), Ui.lp(c, 4));
             if (!o.optString("drop").isEmpty()) k.addView(Ui.dim(c, "To: " + o.optString("drop")), Ui.lp(c, 4));
