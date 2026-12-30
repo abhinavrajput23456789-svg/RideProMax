@@ -25,14 +25,17 @@ public final class RidePipeline {
     public static final String PKG_UBER = "com.ubercab.driver";
     private static final OfferGuard GUARD = new OfferGuard(20_000);
 
-    public static boolean supported(String pkg) { return PKG_RAPIDO.equals(pkg) || PKG_UBER.equals(pkg); }
-    public static String platformOf(String pkg) { return PKG_RAPIDO.equals(pkg) ? "Rapido" : PKG_UBER.equals(pkg) ? "Uber" : null; }
-    public static String packageOf(String platform) { return "Rapido".equals(platform) ? PKG_RAPIDO : PKG_UBER; }
+    public static boolean supported(String pkg) { return platformOf(pkg) != null; }
+    public static String platformOf(String pkg) { if (pkg == null) return null; if (pkg.startsWith("com.rapido")) return "Rapido"; if (pkg.startsWith("com.ubercab")) return "Uber"; if (pkg.startsWith("com.olacabs")) return "Ola"; if (pkg.startsWith("com.theporter")) return "Porter"; return null; }
+    public static String packageOf(String platform) { if ("Rapido".equals(platform)) return PKG_RAPIDO; if ("Ola".equals(platform)) return "com.olacabs.oladriver"; if ("Porter".equals(platform)) return "com.theporter.android.driverapp"; return PKG_UBER; }
 
     private static final long STALE_MS = 20_000L;
     private static final java.util.Map<String, Integer> ALERT_IDS = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** The source notification disappeared (offer taken / expired): withdraw our alert for that app. */
+    static volatile String matchedPkg;
+    static volatile long matchedAt;
+
     public static void onSourceRemoved(Context c, String pkg) {
         Integer id = ALERT_IDS.remove(pkg);
         if (id != null) androidx.core.app.NotificationManagerCompat.from(c).cancel(id);
@@ -72,7 +75,7 @@ public final class RidePipeline {
         long tRule1 = System.nanoTime();
 
         boolean match = d.outcome == Decision.Outcome.MATCHED;
-        if (match) s.setLastMatch(r);
+        if (match) { s.setLastMatch(r); if (!Double.isNaN(r.fare) && !Double.isNaN(r.pickupKm)) { matchedPkg = pkg; matchedAt = System.currentTimeMillis(); } }
         if (match && s.consent("alerts")) ALERT_IDS.put(pkg, AlertNotifier.matched(c, r, pkg));
         long micros = (System.nanoTime() - eventNanos) / 1000;
 

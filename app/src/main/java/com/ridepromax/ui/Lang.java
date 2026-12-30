@@ -55,12 +55,10 @@ final class Lang {
     }
 
     static void choose(Activity a) {
-        new AlertDialog.Builder(a).setTitle("Choose your language / भाषा चुनें").setCancelable(!get(a).isEmpty())
-                .setItems(NAMES, (d, i) -> {
-                    a.getSharedPreferences("lang", Context.MODE_PRIVATE).edit().putString("code", CODES[i]).apply();
-                    a.recreate();
-                })
-                .show();
+        Sheet.show(a, "Choose your language / भाषा चुनें", "", NAMES, !get(a).isEmpty(), i -> {
+            a.getSharedPreferences("lang", Context.MODE_PRIVATE).edit().putString("code", CODES[i]).apply();
+            a.recreate();
+        });
     }
 
     static void chooseOnce(Activity a) { if (get(a).isEmpty()) choose(a); }

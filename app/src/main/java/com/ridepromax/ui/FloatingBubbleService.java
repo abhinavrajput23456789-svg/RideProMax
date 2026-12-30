@@ -166,6 +166,18 @@ public class FloatingBubbleService extends Service {
         p.addView(engineBtn, Ui.lp(this, 12));
         tripBtn = Ui.secondary(this, "Start trip mode", () -> { com.ridepromax.data.TripMode.start(this); fillPanel(); });
         p.addView(tripBtn, Ui.lp(this, 8));
+        java.util.List<String> todo = Gate.issues(this);
+        if (!todo.isEmpty()) {
+            p.removeView(engineBtn); p.removeView(tripBtn); engineBtn = null; tripBtn = null;
+            for (String t : todo) {
+                final int screen = t.equals("Buy a plan") ? 39 : 10;
+                p.addView(Ui.primary(this, t, () -> {
+                    closePanel(); PermissionPopup.reset();
+                    startActivity(new Intent(this, ScreenActivity.class).putExtra(ScreenActivity.EXTRA_ID, screen).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                }), Ui.lp(this, 8));
+            }
+        }
+        Lang.translate(this, p);
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(w, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
@@ -211,6 +223,7 @@ public class FloatingBubbleService extends Service {
         if (statChecked != null) statChecked.setText(String.valueOf(st.checked));
         if (statOk != null) statOk.setText(String.valueOf(st.accepted));
         if (statNo != null) statNo.setText(String.valueOf(st.rejected));
+        if (panel != null) Lang.translate(this, panel);
         paint();
     }
 
@@ -361,6 +374,7 @@ public class FloatingBubbleService extends Service {
 
     @Override
     public void onDestroy() {
+        h.removeCallbacksAndMessages(null);
         h.removeCallbacks(ringTick);
         hideClose();
         if (bubble != null && wm != null) { try { wm.removeView(bubble); } catch (Exception ignored) { } }

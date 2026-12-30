@@ -123,16 +123,18 @@ final class ScreensA {
             if (com.ridepromax.assist.LocationMonitor.failure != null) Ui.kv(c, k, "Location problem", com.ridepromax.assist.LocationMonitor.failure);
             Ui.kv(c, k, "Last position", l == null ? "No fix yet" : String.format(java.util.Locale.US, "%.5f, %.5f (±%d m)", l.getLatitude(), l.getLongitude(), Math.round(l.getAccuracy())));
         }
-        permRow(a, c, root, "Accessibility (read-only)", "Lets RidePro read the visible text of Rapido and Uber driver apps ONLY, to compare an offer with your rules. It cannot and does not click anything.",
+        permRow(a, c, root, "Accessibility", "Reads ride offers in Rapido, Uber, Ola and Porter driver apps and presses Accept when your rules match.",
                 com.ridepromax.assist.PermissionStatus.accessibility(c), "Open Accessibility settings",
-                () -> a.startActivity(new android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        permRow(a, c, root, "Notification access", "Lets RidePro read notifications of Rapido and Uber driver apps only. Other apps' notifications are ignored.",
+                () -> Consent.accessibility(a));
+        permRow(a, c, root, "Notification access", "Lets RidePro read notifications of supported driver apps only. Other apps' notifications are ignored.",
                 com.ridepromax.assist.PermissionStatus.notificationAccess(c), "Open Notification access",
                 () -> a.startActivity(new android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         permRow(a, c, root, "Display over other apps", "Needed only for the optional floating RidePro icon.",
                 com.ridepromax.assist.PermissionStatus.overlay(c), "Allow display over apps",
                 () -> a.startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         android.net.Uri.parse("package:" + c.getPackageName()))));
+        permRow(a, c, root, "Battery", "Keeps RidePro working when the screen is off.",
+                com.ridepromax.assist.PermissionStatus.batteryUnrestricted(c), "Battery settings", () -> Consent.battery(a));
         permRow(a, c, root, "App notifications", "Ride-match alerts, plan and payment updates.",
                 com.ridepromax.assist.PermissionStatus.appNotifications(c), "Allow notifications",
                 () -> {
@@ -144,7 +146,7 @@ final class ScreensA {
 
         LinearLayout k = Ui.card(c, root);
         k.addView(Ui.text(c, "Your consent", 16, R.color.text, true));
-        SwitchCompat mon = Ui.toggle(c, k, "Watch Rapido / Uber for ride offers", s.consent("monitoring"));
+        SwitchCompat mon = Ui.toggle(c, k, "Watch ride apps for offers", s.consent("monitoring"));
         SwitchCompat al = Ui.toggle(c, k, "Ride match alerts — sound and vibration", s.consent("alerts"));
         SwitchCompat n = Ui.toggle(c, k, "Account notifications — plan, payment and support", s.consent("notifications"));
         SwitchCompat ov = Ui.toggle(c, k, "Floating icon", s.floatingOn() && s.consent("overlay"));
