@@ -493,12 +493,35 @@ final class ScreensMain {
         list.addView(r);
     }
 
+    /** Volume-style slider linked to a km box. The rider can slide or tap the box and type. */
+    private static void kmSlider(Context c, LinearLayout parent, EditText box, int maxKm) {
+        android.widget.SeekBar bar = new android.widget.SeekBar(c);
+        bar.setMax(maxKm * 10);
+        double start = val(box);
+        if (!Double.isNaN(start)) bar.setProgress((int) Math.round(start * 10));
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar b, int p, boolean fromUser) {
+                if (fromUser) box.setText(p == 0 ? "" : (p % 10 == 0 ? String.valueOf(p / 10) : String.valueOf(p / 10.0)));
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b) {}
+        });
+        box.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence t, int i, int n, int m) {}
+            @Override public void onTextChanged(CharSequence t, int i, int n, int m) {}
+            @Override public void afterTextChanged(android.text.Editable t) {
+                double v = val(box);
+                bar.setProgress(Double.isNaN(v) ? 0 : (int) Math.round(v * 10));
+            }
+        });
+        parent.addView(bar, Ui.lp(c, 6));
+    }
+
     private static void rules(ScreenActivity a, LinearLayout root) {
         Context c = a;
         DemoStore s = a.store;
         RideRules r = s.rules();
         Set<String> veh = new LinkedHashSet<>(r.vehicleOn ? r.vehicles : new LinkedHashSet<String>());
-        Set<String> svc = new LinkedHashSet<>(r.serviceOn ? r.services : new LinkedHashSet<String>());
         // Places switched OFF one by one are kept here (the rule engine only ever sees the ON ones).
         final android.content.SharedPreferences placePrefs = c.getSharedPreferences("ridepro_places", Context.MODE_PRIVATE);
         Set<String> avoid = new LinkedHashSet<>(r.avoidWords);
@@ -513,17 +536,18 @@ final class ScreensMain {
         k.addView(Ui.dim(c, "Leave all off to accept any vehicle."), Ui.lp(c, 2));
         LinearLayout vr = chipRow(c, k);
         for (String v : new String[]{"Bike", "Auto", "Cab"}) addChip(c, vr, v, veh);
-        k.addView(Ui.text(c, "Service", 16, R.color.text, true), Ui.lp(c, 14));
-        LinearLayout sr = chipRow(c, k);
-        for (String v : new String[]{"Ride", "Parcel"}) addChip(c, sr, v, svc);
-
         LinearLayout d = Ui.card(c, root);
         d.addView(Ui.text(c, "Distance", 16, R.color.text, true));
         d.addView(Ui.dim(c, "Leave a box empty to switch that limit off."), Ui.lp(c, 2));
-        EditText pMin = Ui.field(c, d, "Pickup distance, minimum (km)", "e.g. 0.5", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, r.minPickupKmOn ? fmt(r.minPickupKm) : "");
         EditText pMax = Ui.field(c, d, "Pickup distance, maximum (km)", "e.g. 2", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, r.maxPickupKmOn ? fmt(r.maxPickupKm) : "");
+        kmSlider(c, d, pMax, 10);
+        SwitchCompat noPick = Ui.toggle(c, d, "Accept if pickup distance is not shown", r.allowNoPickup);
         EditText dMin = Ui.field(c, d, "Drop distance, minimum (km)", "e.g. 3", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, r.minTripKmOn ? fmt(r.minTripKm) : "");
+        kmSlider(c, d, dMin, 100);
         EditText dMax = Ui.field(c, d, "Drop distance, maximum (km)", "e.g. 15", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, r.maxTripKmOn ? fmt(r.maxTripKm) : "");
+
+        kmSlider(c, d, dMax, 100);
+        SwitchCompat noDrop = Ui.toggle(c, d, "Accept if drop distance is not shown", r.allowNoDrop);
 
         LinearLayout e = Ui.card(c, root);
         SwitchCompat earn = Ui.toggle(c, e, "Only rides in my earning range", r.minFareOn || r.maxFareOn);
@@ -537,11 +561,11 @@ final class ScreensMain {
         TextView msg = Ui.text(c, "", 13, R.color.red, false);
         Ui.add(root, msg, 10);
         Ui.add(root, Ui.primary(c, "Save rules", () -> {
-            if (bad(pMin) || bad(pMax) || bad(dMin) || bad(dMax) || bad(fMin) || bad(fMax)) { msg.setText("Enter numbers only."); return; }
+            if (bad(pMax) || bad(dMin) || bad(dMax) || bad(fMin) || bad(fMax)) { msg.setText("Enter numbers only."); return; }
             RideRules n = s.rules();
             n.vehicleOn = !veh.isEmpty(); n.vehicles = new LinkedHashSet<>(veh.isEmpty() ? java.util.Arrays.asList("Bike", "Auto", "Cab") : veh);
-            n.serviceOn = !svc.isEmpty(); n.services = new LinkedHashSet<>(svc.isEmpty() ? java.util.Arrays.asList("Ride", "Parcel") : svc);
-            n.minPickupKmOn = !Double.isNaN(val(pMin)); if (n.minPickupKmOn) n.minPickupKm = val(pMin);
+            n.serviceOn = false; n.minPickupKmOn = false;
+            n.allowNoPickup = noPick.isChecked(); n.allowNoDrop = noDrop.isChecked();
             n.maxPickupKmOn = !Double.isNaN(val(pMax)); if (n.maxPickupKmOn) n.maxPickupKm = val(pMax);
             n.minTripKmOn = !Double.isNaN(val(dMin)); if (n.minTripKmOn) n.minTripKm = val(dMin);
             n.maxTripKmOn = !Double.isNaN(val(dMax)); if (n.maxTripKmOn) n.maxTripKm = val(dMax);

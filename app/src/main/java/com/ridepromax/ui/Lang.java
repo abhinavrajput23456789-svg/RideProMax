@@ -1,7 +1,6 @@
 package com.ridepromax.ui;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.view.View;
 import android.view.ViewGroup;
@@ -55,12 +54,26 @@ final class Lang {
     }
 
     static void choose(Activity a) {
-        new AlertDialog.Builder(a).setTitle("Choose your language / भाषा चुनें").setCancelable(!get(a).isEmpty())
-                .setItems(NAMES, (d, i) -> {
-                    a.getSharedPreferences("lang", Context.MODE_PRIVATE).edit().putString("code", CODES[i]).apply();
-                    a.recreate();
-                })
-                .show();
+        android.app.Dialog d = new android.app.Dialog(a);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        d.setCancelable(!get(a).isEmpty());
+        android.widget.LinearLayout root = new android.widget.LinearLayout(a);
+        root.setOrientation(android.widget.LinearLayout.VERTICAL);
+        android.widget.LinearLayout card = Ui.card(a, root);
+        card.addView(Ui.text(a, "Choose your language / भाषा चुनें", 18, com.ridepromax.R.color.text, true));
+        for (int i = 0; i < NAMES.length; i++) {
+            final String code = CODES[i];
+            Runnable pick = () -> {
+                a.getSharedPreferences("lang", Context.MODE_PRIVATE).edit().putString("code", code).apply();
+                d.dismiss();
+                a.recreate();
+            };
+            Ui.add(card, code.equals(get(a)) ? Ui.primary(a, NAMES[i], pick) : Ui.secondary(a, NAMES[i], pick), 10);
+        }
+        d.setContentView(root);
+        if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        d.show();
+        if (d.getWindow() != null) d.getWindow().setLayout((int) (a.getResources().getDisplayMetrics().widthPixels * 0.9f), ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
     static void chooseOnce(Activity a) { if (get(a).isEmpty()) choose(a); }
