@@ -227,6 +227,10 @@ r.vehicleOn = o.optBoolean("vehicleOn", r.vehicleOn);
 r.serviceOn = o.optBoolean("serviceOn", r.serviceOn);
 r.minPickupKmOn = o.optBoolean("minPickupKmOn", r.minPickupKmOn);
 r.minPickupKm = o.optDouble("minPickupKm", r.minPickupKm);
+r.minPickupKmOn = false;
+r.serviceOn = false;
+r.allowNoPickup = o.optBoolean("allowNoPickup", false);
+r.allowNoDrop = o.optBoolean("allowNoDrop", false);
 r.avoidOn = o.optBoolean("avoidOn", r.avoidOn);
 JSONArray vh = o.optJSONArray("vehicles");
 if (vh != null) { r.vehicles = new LinkedHashSet<>(); for (int i = 0; i < vh.length(); i++) r.vehicles.add(vh.optString(i)); }
@@ -266,6 +270,7 @@ JSONObject o = new JSONObject()
 .put("categoriesOn", r.categoriesOn).put("categories", new JSONArray(r.categories))
 .put("vehicleOn", r.vehicleOn).put("vehicles", new JSONArray(r.vehicles))
 .put("serviceOn", r.serviceOn).put("services", new JSONArray(r.services))
+.put("allowNoPickup", r.allowNoPickup).put("allowNoDrop", r.allowNoDrop)
 .put("minPickupKmOn", r.minPickupKmOn).put("minPickupKm", r.minPickupKm)
 .put("avoidOn", r.avoidOn).put("avoidWords", new JSONArray(r.avoidWords))
 .put("destinationOn", r.destinationOn).put("destinationWords", new JSONArray(r.destinationWords))

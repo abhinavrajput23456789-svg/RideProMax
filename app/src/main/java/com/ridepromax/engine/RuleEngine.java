@@ -46,15 +46,15 @@ public final class RuleEngine {
             else if (r.fare > rules.maxFare) why.add("Fare ₹" + fmt(r.fare) + " is above maximum ₹" + fmt(rules.maxFare));
         }
         if (rules.minTripKmOn) {
-            if (Double.isNaN(r.tripKm)) why.add("Trip distance not provided");
+            if (Double.isNaN(r.tripKm) && !rules.allowNoDrop) why.add("Trip distance not provided");
             else if (r.tripKm < rules.minTripKm) why.add("Trip " + fmt(r.tripKm) + " km is below minimum " + fmt(rules.minTripKm) + " km");
         }
         if (rules.maxTripKmOn) {
-            if (Double.isNaN(r.tripKm)) why.add("Trip distance not provided");
+            if (Double.isNaN(r.tripKm) && !rules.allowNoDrop) why.add("Trip distance not provided");
             else if (r.tripKm > rules.maxTripKm) why.add("Trip " + fmt(r.tripKm) + " km is above maximum " + fmt(rules.maxTripKm) + " km");
         }
         if (rules.maxPickupKmOn) {
-            if (Double.isNaN(r.pickupKm)) why.add("Pickup distance not provided");
+            if (Double.isNaN(r.pickupKm) && !rules.allowNoPickup) why.add("Pickup distance not provided");
             else if (r.pickupKm > rules.maxPickupKm) why.add("Pickup " + fmt(r.pickupKm) + " km is above maximum " + fmt(rules.maxPickupKm) + " km");
         }
         if (rules.maxPickupMinOn) {
@@ -73,7 +73,7 @@ public final class RuleEngine {
             why.add("Outside operating hours (" + rules.startHour + ":00–" + rules.endHour + ":00)");
         }
         if (rules.vehicleOn) {
-            if (r.vehicle == null) { if (!r.platform.equals("Porter")) why.add("Vehicle type not provided"); }   // Porter cards never show it
+            if (r.vehicle == null) { if (!r.platform.equals("Porter") && !"Parcel".equals(r.serviceType)) why.add("Vehicle type not provided"); }   // Porter cards never show it
             else if (!rules.vehicles.contains(r.vehicle)) why.add(r.vehicle + " is not in your selected vehicles");
         }
         if (rules.serviceOn) {
