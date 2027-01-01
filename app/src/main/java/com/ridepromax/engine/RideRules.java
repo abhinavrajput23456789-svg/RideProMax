@@ -46,6 +46,8 @@ public final class RideRules {
     public boolean serviceOn = false;
     public Set<String> services = new LinkedHashSet<>(Arrays.asList("Ride", "Parcel"));
 
+    public boolean allowNoPickup = false;
+    public boolean allowNoDrop = false;
     public boolean minPickupKmOn = false;
     public double minPickupKm = 0;
 
@@ -70,7 +72,7 @@ public final class RideRules {
         RideRules r = new RideRules();
         r.minFareOn = false; r.categoriesOn = false;
         // Ready-made rules: pickup 0 to 1.5 km, drop (trip) 8 to 30 km. The rider can change all of it.
-        r.minPickupKmOn = true; r.minPickupKm = 0;
+        r.minPickupKmOn = false; r.minPickupKm = 0;
         r.maxPickupKmOn = true; r.maxPickupKm = 1.5;
         r.minTripKmOn = true;   r.minTripKm = 8;
         r.maxTripKmOn = true;   r.maxTripKm = 30;
