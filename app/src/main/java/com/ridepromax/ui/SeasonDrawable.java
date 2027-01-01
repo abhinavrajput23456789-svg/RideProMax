@@ -67,6 +67,7 @@ final class SeasonDrawable extends Drawable {
         c.drawRect(getBounds(), p);
         p.setShader(null);
 
+        skyTime(c, w, h);
         switch (season.effect) {
             case Season.BURST:
                 for (int b = 0; b < 5; b++) {
@@ -162,6 +163,8 @@ final class SeasonDrawable extends Drawable {
 
     /** Road with moving lane marks for every season, plus festival objects beside it. */
     private void scene(Canvas c, float w, float h) {
+        city(c, w, h, 0xFF131A38, 150, 58, 14);
+        city(c, w, h, 0xFF090D20, 95, 46, 40);
         p.setStyle(Paint.Style.FILL);
         p.setColor(0xCC05070F);
         c.drawRect(0, h - 70 * dp, w, h, p);
@@ -188,6 +191,63 @@ final class SeasonDrawable extends Drawable {
                 path.lineTo(cx - half, top + 52 * dp);
                 path.close();
                 c.drawPath(path, p);
+            }
+        }
+    }
+
+    private final int hour = java.time.LocalTime.now().getHour();
+
+    /** Night: stars and moon. Sunrise and sunset: warm horizon. Also the arrival light streaks and ring. */
+    private void skyTime(Canvas c, float w, float h) {
+        p.setStyle(Paint.Style.FILL);
+        if (hour >= 19 || hour < 5) {
+            for (int i = 0; i < 40; i++) {
+                p.setColor(0xFFFFFFFF);
+                p.setAlpha((int) (90 + 80 * Math.sin(t * 14 + i)));
+                c.drawCircle(x[i] * w, y[(i + 11) % N] * h * 0.5f, 1.4f * dp * z[i], p);
+            }
+            p.setColor(0xFFF4F1D0);
+            c.drawCircle(w * 0.16f, h * 0.12f, 22 * dp, p);
+            p.setColor(season.sky);
+            c.drawCircle(w * 0.16f + 10 * dp, h * 0.12f - 6 * dp, 20 * dp, p);
+        } else if (hour < 8 || hour >= 16) {
+            p.setShader(new LinearGradient(0, h * 0.5f, 0, h, 0x00FF7A3D, 0x99FF7A3D, Shader.TileMode.CLAMP));
+            c.drawRect(0, h * 0.5f, w, h, p);
+            p.setShader(null);
+        }
+        if (t < 0.4f) {
+            p.setStrokeWidth(3 * dp);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            for (int i = 0; i < 14; i++) {
+                float head = w * (t * 4 - y[i] * 0.6f), ly = h * (0.3f + 0.25f * x[i]);
+                p.setColor(season.accent);
+                p.setAlpha((int) (220 * (1 - t / 0.4f)));
+                c.drawLine(head - 120 * dp * z[i], ly, head, ly, p);
+            }
+        }
+        float q = (t - 0.34f) / 0.3f;
+        if (q > 0 && q < 1) {
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(5 * dp * (1 - q));
+            p.setColor(season.accent);
+            p.setAlpha((int) (200 * (1 - q)));
+            c.drawCircle(w / 2, h * 0.42f, 60 * dp + 220 * dp * q, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+    }
+
+    /** One layer of skyline that slides slowly, with lit windows. */
+    private void city(Canvas c, float w, float h, int fill, int tall, int wide, int speed) {
+        float bw = wide * dp, shift = t * speed * dp;
+        for (int i = 0; i * bw - shift < w; i++) {
+            float left = i * bw - shift;
+            float top = h - 70 * dp - tall * dp * z[(i + tall) % N];
+            p.setColor(fill);
+            c.drawRect(left, top, left + bw - 4 * dp, h - 70 * dp, p);
+            p.setColor(0x88FFD27A);
+            for (int k = 0; top + (10 + k * 18) * dp < h - 85 * dp; k++) {
+                if ((i + k) % 3 == 0) c.drawRect(left + 9 * dp, top + (10 + k * 18) * dp,
+                        left + 15 * dp, top + (17 + k * 18) * dp, p);
             }
         }
     }
