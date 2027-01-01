@@ -27,6 +27,7 @@ public final class Ui {
     }
 
     public static int col(Context c, int res) {
+        if (res == R.color.yellow) return Season.today().accent;
         return ContextCompat.getColor(c, res);
     }
 
