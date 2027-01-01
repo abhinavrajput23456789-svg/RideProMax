@@ -69,24 +69,57 @@ final class ScreensMain {
         Context c = a;
         DemoStore s = a.store;
         root.setGravity(Gravity.CENTER);
+        Season season = Season.today();
+        SeasonDrawable sky = new SeasonDrawable(season, c.getResources().getDisplayMetrics().density);
+        root.setBackground(sky);
         ImageView logo = new ImageView(c);
         logo.setImageResource(R.drawable.ridepro_logo);
         logo.setAdjustViewBounds(true);
         root.addView(logo, new LinearLayout.LayoutParams(Ui.dp(c, 240), Ui.dp(c, 170)));
         TextView n = Ui.text(c, "RidePro", 32, R.color.text, true);
         n.setGravity(Gravity.CENTER);
+        n.setTextColor(0xFFFFFFFF);
         Ui.add(root, n, 24);
-        logo.setScaleX(0.6f); logo.setScaleY(0.6f); logo.setAlpha(0f);
-        logo.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(700).start();
-        n.setAlpha(0f);
-        n.animate().alpha(1f).setStartDelay(350).setDuration(600).start();
+        TextView hello = Ui.text(c, season.greeting, 20, R.color.yellow, true);
+        hello.setTextColor(season.accent);
+        hello.setGravity(Gravity.CENTER);
+        Ui.add(root, hello, 8);
+        if (Motion.enabled(c)) {
+            sky.start();
+            // the bike rides in from the left, then the name and greeting rise
+            logo.setTranslationX(-c.getResources().getDisplayMetrics().widthPixels);
+            logo.setRotation(-10f);
+            logo.animate().translationX(0f).rotation(0f).setDuration(1000)
+                    .setInterpolator(new android.view.animation.OvershootInterpolator(1.1f)).start();
+            n.setAlpha(0f); n.setTranslationY(Ui.dp(c, 30));
+            n.animate().alpha(1f).translationY(0f).setStartDelay(800).setDuration(500).start();
+            hello.setAlpha(0f); hello.setScaleX(0.5f); hello.setScaleY(0.5f);
+            hello.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(1200).setDuration(600).start();
+        }
+        int hr = java.time.LocalTime.now().getHour();
+        TextView wish = Ui.text(c, hr >= 5 && hr < 12 ? "Good morning. Ride safe."
+                : hr >= 12 && hr < 17 ? "Good afternoon. Ride safe."
+                : hr >= 17 && hr < 22 ? "Good evening. Ride safe."
+                : "Night shift. Ride safe.", 14, R.color.text, false);
+        wish.setTextColor(0xCCFFFFFF);
+        wish.setGravity(Gravity.CENTER);
+        Ui.add(root, wish, 8);
+        if (Motion.enabled(c)) {
+            wish.setAlpha(0f);
+            wish.animate().alpha(1f).setStartDelay(1700).setDuration(500).start();
+            android.animation.ValueAnimator spread = android.animation.ValueAnimator.ofFloat(0.5f, 0.06f);
+            spread.addUpdateListener(v -> n.setLetterSpacing((float) v.getAnimatedValue()));
+            spread.setStartDelay(800);
+            spread.setDuration(900);
+            spread.start();
+        }
         if (s.loggedIn() && !Fb.signedIn()) s.logout();   // Firebase session is gone: ask for login again
         Fb.fetchConfig(c, null);
         FloatingBubbleService.startIfEnabled(a);
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             if (a.isFinishing() || a.isDestroyed()) return;
             a.reset(s.loggedIn() ? 10 : s.onboarded() ? 8 : 2);
-        }, 1800);
+        }, 2800);
     }
 
     private static void welcome(ScreenActivity a, LinearLayout root) {
