@@ -144,3 +144,6 @@ No notifications yet.|अभी कोई सूचना नहीं।
 You have no tickets.|आपका कोई टिकट नहीं है।
 Guide|गाइड
 WhatsApp support|WhatsApp सहायता
+
+Accept if pickup distance is not shown|पिकअप दूरी न दिखे तो भी स्वीकार करें
+Accept if drop distance is not shown|ड्रॉप दूरी न दिखे तो भी स्वीकार करें
